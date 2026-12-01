@@ -132,3 +132,14 @@ Retention policies, privacy notice, audit review, restore drills and release sec
 - **M5 Self-hosted and advanced telemetry:** AV-023 to AV-030.
 
 Keep issues ordered by dependency. Do not start category classification before the collection pipeline and provenance model are reliable.
+
+## Detailed specification links
+
+Before taking an issue, read its relevant source-of-truth documents:
+- AV-001 to AV-010: [Master blueprint](../docs/BLUEPRINT.md), [identity](../brand/IDENTITY.md), [website specification](../docs/WEBSITE-SPEC.md), [canonical v0 prompt](../brand/V0-BUILD-PROMPT.md), [service playbook](../services/SERVICE-PLAYBOOK.md).
+- AV-011 to AV-015: [PRD](../product/radar/PRD.md), [architecture](../product/radar/ARCHITECTURE.md), [data model](../product/radar/DATA-MODEL.md), [access matrix](../product/radar/ACCESS-MATRIX.md), [security/privacy](../product/radar/SECURITY-PRIVACY.md).
+- AV-016 to AV-021: [telemetry matrix](../product/radar/TELEMETRY-MATRIX.md), [official references](../docs/REFERENCE-SOURCES.md), [QA test plan](QA-TEST-PLAN.md).
+- AV-022 and AV-026: [install/operations](../product/radar/INSTALL-OPERATIONS.md), [Definition of Ready/Done](../docs/DEFINITION-OF-READY.md).
+- All work: [decision register](../docs/DECISIONS.md), [open owner/pilot decisions](../docs/OPEN-DECISIONS.md) and [coding handoff](../docs/READY-TO-CODE.md).
+
+The roadmap is intentionally phased. Do not implement NetFlow/DNS category reports before base session and traffic telemetry is verified. Do not claim per-user traffic from interface totals. Do not expose router management APIs publicly as a deployment shortcut.
