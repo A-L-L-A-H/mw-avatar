@@ -59,8 +59,8 @@ Implement atomic one-time bootstrap only when no application user exists.
 Done: concurrent requests cannot create multiple first admins; bootstrap closes after success; recovery documented.
 
 ### AV-014 — Authentication, sessions and RBAC
-Implement Argon2id, secure sessions, CSRF protections and server-side role checks.  
-Done: unauthorized actions fail at API layer; tests cover roles and session expiry.
+Implement Argon2id, secure sessions, CSRF protections and server-side RBAC for Super Admin, Admin, Analyst, Viewer and scoped Member. Member accounts are administrator-created and remain unlinked until an evidence-backed network identity mapping is confirmed.  
+Done: unauthorized actions fail at API layer; Member cannot access another identity or global network data; sensitive category data is never shown as an individual profile; tests cover roles, scopes, mapping revocation and session expiry.
 
 ### AV-015 — Audit log and secret storage
 Encrypt router secrets using authenticated encryption; audit privilege and credential changes; redact logs.  
@@ -89,8 +89,8 @@ Implement bounded polling, timeouts/backoff/jitter, counter delta/reset handling
 Done: missing data is not zero; units and aggregation windows are correct; collector health visible.
 
 ### AV-021 — RADAR dashboard, reports and CSV export
-Build router, device/session and bandwidth overview, time filters, daily summaries and export.  
-Done: data provenance/freshness visible; CSV respects selected range/timezone.
+Build router, device/session and bandwidth overview, time filters, daily summaries, scoped Member My Usage view and export.  
+Done: data provenance/freshness visible; Member only sees explicitly linked usage; sensitive category results remain network aggregates; CSV respects selected range/timezone and authorization scope.
 
 ### AV-022 — Local packaging, backup/restore and pilot
 Package the agreed desktop OS target, embed UI, add data directory, restart persistence, backup/restore and end-to-end pilot.  
