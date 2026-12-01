@@ -47,7 +47,8 @@ VPS deployment is the next deployment target using the same RADAR engine. Do not
 - One-time atomic Super Admin bootstrap.
 - Argon2id password hashing.
 - Login/logout and secure sessions.
-- Server-enforced RBAC: Super Admin, Admin, Analyst, Viewer.
+- Server-enforced RBAC: Super Admin, Admin, Analyst, Viewer and scoped Member.
+- Administrator-created Member accounts with a gated My Usage view after evidence-backed identity mapping.
 - Audit events for privileged actions.
 
 ### B2: MikroTik
@@ -63,6 +64,7 @@ VPS deployment is the next deployment target using the same RADAR engine. Do not
 - Traffic counters with correct delta/reset handling.
 - Device/identity mapping with evidence.
 - Dashboard, time filters and daily summary.
+- Scoped Member My Usage view only for verified identity mappings; sensitive category results remain network-aggregate.
 - CSV export.
 - Stale/offline state and telemetry-source details.
 
