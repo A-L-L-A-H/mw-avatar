@@ -39,7 +39,7 @@ Legend: **Full** = create/read/update/delete as documented; **Read** = view only
 | View sensitive category aggregates | Full with audit | Aggregate and audited | Aggregate if granted | No by default | No |
 | View sensitive category by person | No default feature | No default feature | No | No | No |
 | Configure collectors | Full | Full | No | No | No |
-| Export reports | Full/audited | Permission-based/audited | Permission-based/audited | No by default | Own summary only if later approved |
+| Export reports | Full/audited | Permission-based/audited | Permission-based/audited | No by default | Own approved usage summary only after identity mapping |
 | Read audit logs | Full | Limited | No | No | No |
 | Backup/restore | Full | Permission-based | No | No | No |
 | Change security settings | Full | Limited | No | No | No |
@@ -53,7 +53,7 @@ Use authorization scopes independent of role:
 - Installation scope: all data in the local installation.
 - Site scope: routers and data belonging to an assigned site.
 - Router scope: one or more assigned routers.
-- Identity scope: one explicit network identity and its evidence-backed linked sessions/devices (Member P1 only).
+- Identity scope: one explicitly linked network identity and its evidence-backed sessions/devices (Member P0, gated by verified mapping).
 
 Every API query must apply both role permission and scope. Never rely on the frontend to hide rows.
 
