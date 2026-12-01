@@ -56,7 +56,7 @@ Start with two parallel but independent workstreams only when ownership is clear
 2. Go app scaffold and embedded UI.
 3. SQLite schema/migrations.
 4. one-time Super Admin bootstrap.
-5. authentication, sessions and server-enforced RBAC.
+5. authentication, sessions and server-enforced RBAC, including scoped Member accounts and gated My Usage.
 6. router profile and diagnostics interface.
 7. only then implement RouterOS adapter against the actual lab router.
 
