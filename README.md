@@ -77,3 +77,17 @@ This repository is the source of truth for AVATAR's brand, website and product b
 The repository is in the **planning and documentation phase**. Brand, requirements, architecture, telemetry limits, security, deployment and acceptance documents are being matured before implementation. No working website, logo artwork or RADAR runtime is claimed until it is built and tested.
 
 Start implementation from [docs/READY-TO-CODE.md](docs/READY-TO-CODE.md), and resolve the owner/pilot-specific inputs in [docs/OPEN-DECISIONS.md](docs/OPEN-DECISIONS.md) at the relevant gate.
+
+
+Additional operational references:
+- [RADAR telemetry matrix](product/radar/TELEMETRY-MATRIX.md)
+- [RADAR data model](product/radar/DATA-MODEL.md)
+- [RADAR application access matrix](product/radar/ACCESS-MATRIX.md)
+- [RADAR security/privacy](product/radar/SECURITY-PRIVACY.md)
+- [RADAR install and operations](product/radar/INSTALL-OPERATIONS.md)
+- [AVATAR service playbook](services/SERVICE-PLAYBOOK.md)
+- [Canonical v0 website/logo build prompt](brand/V0-BUILD-PROMPT.md)
+
+## Documentation status
+
+The documentation set is the current planning baseline. The actual Split-A logo artwork, public website and RADAR runtime are implementation deliverables and are not claimed as complete. The technical compatibility matrix must be updated with real pilot-router evidence before public RouterOS support claims.
