@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+.next
+**/.next
+.git
+.env*
+*.log
+apps/radar/bin
+apps/radar/data
+apps/radar-desktop/bin
+apps/e-isp/bin
+apps/calo/bin
+*.exe

@@ -1,0 +1,183 @@
+/* ==========================================================================
+   AVATAR Shared Design Tokens (@avatar/ui) — AUTO-GENERATED
+   Source: packages/ui/tokens.json (W3C DTCG 2025.10, v3.0.0)
+   Direction: Direction A — Tactile Press & Telemetry Bench (06°S Editorial Hardware Instrument)
+   DO NOT EDIT MANUALLY — run `npm run tokens:build` after editing tokens.json
+   ========================================================================== */
+
+:root {
+  /* Layer 1 & 3: Semantic Sang Saka Merah Putih + Archival Paper (Light) */
+  --merah: #CE1126;
+  --merah-deep: #9E0B1C;
+  --merah-on-dark: #FF5A6A;
+  --putih: #FFFFFF;
+  --perak: #E6E2D8;
+  --perak-deep: #D5D0C6;
+
+  --ink: #111214;
+  --paper: #FAF9F7;
+  --surface: #F2F0EC;
+  --surface-strong: #111214;
+  --accent-fg: #FFFFFF;
+
+  --dust: #66686E;
+  --muted: #4A4C52;
+  --line: rgba(17, 18, 20, 0.16);
+  --line-strong: rgba(17, 18, 20, 0.34);
+
+  /* Obsidian Instrument Chassis Tokens */
+  --surface-obsidian: #111214;
+  --surface-obsidian-elevated: #18191D;
+  --ink-on-dark: #F7F6F4;
+  --muted-on-dark: #C4C2BA;
+  --line-on-dark: rgba(247, 246, 244, 0.16);
+  --focus-ring: #CE1126;
+
+  /* Operational Semantic Accents (always paired with explicit label + 22deg bar) */
+  --status-ok: #166534;
+  --status-warn: #9A5800;
+  --status-alert: #CE1126;
+  --status-info: #1E3A5F;
+
+  /* @deprecated Legacy accent aliases retained strictly for external compatibility */
+  --acid: var(--merah);
+  --orange: var(--merah);
+
+  /* Layer 2: Signature 22deg Split-A Geometry & Tactile Press Primitives */
+  --split-angle: -22deg;
+  --split-slash-angle: -68deg;
+  --radius-strict: 0px;
+  --border-hairline: 1px;
+  --border-structural: 2px;
+  --border-horizon: 4px;
+  --shadow-press-sm: 2px 2px 0 currentColor;
+  --shadow-press-md: 4px 4px 0 #111214;
+  --shadow-press-merah: 4px 4px 0 #CE1126;
+  --shadow-press-light: 4px 4px 0 #FFFFFF;
+
+  /* Spacing Scale (4px Base) */
+  --space-0: 0px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+  --space-24: 96px;
+
+  /* Layout & Touch Constraints */
+  --size-touch-min: 44px;
+  --size-header-height: 76px;
+  --size-container-max: 1360px;
+  --size-measure-max: 64ch;
+
+  /* Typography Families, Scale & Optical Rhythm */
+  --display: var(--font-barlow), 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --sans: var(--font-ibm-sans), 'IBM Plex Sans', Arial, sans-serif;
+  --mono: var(--font-ibm-mono), 'IBM Plex Mono', monospace;
+  --type-micro: 10px;
+  --type-caption: 11px;
+  --type-label: 12px;
+  --type-body-sm: 14px;
+  --type-body: 16px;
+  --type-lead: 19px;
+  --type-h3: 26px;
+  --type-h2: 42px;
+  --type-h1: 64px;
+  --type-hero: clamp(54px, 7.6vw, 112px);
+  --leading-display: 0.92;
+  --leading-heading: 1.02;
+  --leading-snug: 1.35;
+  --leading-body: 1.62;
+  --leading-mono: 1.45;
+  --tracking-display: -0.025em;
+  --tracking-body: 0em;
+  --tracking-kicker: 0.06em;
+  --tracking-serial: 0.09em;
+
+  /* Opacity & Elevation Z-Index */
+  --opacity-disabled: 0.45;
+  --opacity-subtle: 0.72;
+  --z-base: 1;
+  --z-sticky: 10;
+  --z-dropdown: 30;
+  --z-drawer: 50;
+  --z-modal: 80;
+  --z-toast: 100;
+
+  /* Motion Cadence (Mechanical Detent & Shutter) */
+  --motion-instant: 90ms;
+  --motion-snap: 160ms;
+  --motion-press: 240ms;
+  --motion-shutter: 420ms;
+  --motion-editorial: 560ms;
+  --ease-mechanical: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-detent: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Layer 4: Component Tokens */
+  --btn-radius: 0px;
+  --btn-min-height: 44px;
+  --btn-pad-x: 20px;
+  --btn-pad-y: 12px;
+  --btn-press-offset: 4px;
+  --input-radius: 0px;
+  --input-min-height: 44px;
+  --input-pad-x: 12px;
+  --plate-radius: 0px;
+  --plate-pad: 24px;
+  --plate-top-rule: 2px;
+  --nav-height: 76px;
+  --nav-horizon: 4px;
+  --table-cell-x: 16px;
+  --table-cell-y: 12px;
+
+  color-scheme: light;
+}
+
+:root[data-theme='dark'],
+:root.dark {
+  --merah: #E51932;
+  --merah-deep: #B80D22;
+  --merah-on-dark: #FF5A6A;
+  --putih: #FFFFFF;
+  --perak: #ECE8DF;
+  --perak-deep: #DAD5CA;
+
+  --ink: #F7F6F4;
+  --paper: #0F1012;
+  --surface: #18191D;
+  --surface-strong: #141518;
+  --accent-fg: #FFFFFF;
+
+  --dust: #A5A7AD;
+  --muted: #CBCCD2;
+  --line: rgba(247, 246, 244, 0.16);
+  --line-strong: rgba(247, 246, 244, 0.34);
+
+  --surface-obsidian: #0C0D0F;
+  --surface-obsidian-elevated: #16171B;
+  --ink-on-dark: #F7F6F4;
+  --muted-on-dark: #C8C6BE;
+  --line-on-dark: rgba(247, 246, 244, 0.18);
+  --focus-ring: #FF5A6A;
+
+  --status-ok: #4ADE80;
+  --status-warn: #F5B942;
+  --status-alert: #FF5A6A;
+  --status-info: #7DD3FC;
+
+  /* @deprecated Legacy accent aliases */
+  --acid: var(--merah);
+  --orange: var(--merah-on-dark);
+
+  /* APCA optical compensation for light text on dark obsidian */
+  --tracking-body: 0.01em;
+
+  color-scheme: dark;
+}

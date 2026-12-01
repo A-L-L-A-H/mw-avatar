@@ -1,0 +1,365 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerEmail() {
+      return isVerifiedUser() && request.auth.token.email == 'mohammedrezzafahlevi@gmail.com';
+    }
+
+    function isAdmin() {
+      return isOwnerEmail() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+      );
+    }
+
+    // Validation Blueprints (Pillar 2: Anti-Update-Gap)
+    function isValidAdminProfile(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == adminId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['owner', 'admin']
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll([
+          'referenceCode', 'name', 'email', 'organization', 'category', 'topic',
+          'projectScope', 'budgetRange', 'timeline', 'message', 'locale',
+          'status', 'priority', 'assignedTo', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'referenceCode', 'name', 'email', 'organization', 'category', 'topic',
+          'projectScope', 'budgetRange', 'timeline', 'message', 'locale',
+          'status', 'priority', 'assignedTo', 'createdAt', 'updatedAt'
+        ])
+        && data.referenceCode is string && data.referenceCode.size() >= 4 && data.referenceCode.size() <= 32
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && data.organization is string && data.organization.size() <= 160
+        && data.category in ['contact', 'project_proposal', 'collaboration', 'partnership', 'general']
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 120
+        && data.projectScope is string && data.projectScope.size() <= 300
+        && data.budgetRange is string && data.budgetRange.size() <= 80
+        && data.timeline is string && data.timeline.size() <= 80
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 4000
+        && data.locale in ['en', 'id']
+        && data.status in ['new', 'reviewing', 'qualified', 'in_discussion', 'proposal_sent', 'accepted', 'rejected', 'archived']
+        && data.priority in ['low', 'medium', 'high', 'urgent']
+        && data.assignedTo is string && data.assignedTo.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInquiryNote(data, inquiryId) {
+      return data.keys().hasAll([
+          'inquiryId', 'kind', 'content', 'dueDate', 'completed',
+          'authorUid', 'authorEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'inquiryId', 'kind', 'content', 'dueDate', 'completed',
+          'authorUid', 'authorEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.inquiryId is string && data.inquiryId == inquiryId && isValidId(data.inquiryId)
+        && data.kind in ['internal_note', 'follow_up', 'status_change']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && data.dueDate is string && data.dueDate.size() <= 32
+        && data.completed is bool
+        && data.authorUid is string && data.authorUid == request.auth.uid && isValidId(data.authorUid)
+        && data.authorEmail is string && data.authorEmail.size() >= 3 && data.authorEmail.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'code', 'title', 'clientName', 'summary', 'discipline', 'status',
+          'priority', 'ownerName', 'ownerUid', 'sourceInquiryId', 'targetDate',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'title', 'clientName', 'summary', 'discipline', 'status',
+          'priority', 'ownerName', 'ownerUid', 'sourceInquiryId', 'targetDate',
+          'createdAt', 'updatedAt'
+        ])
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 32
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 160
+        && data.summary is string && data.summary.size() <= 2000
+        && data.discipline in ['connect', 'host', 'build', 'run', 'radar', 'e-isp', 'calo', 'mixed']
+        && data.status in ['planning', 'active', 'on_hold', 'completed', 'archived']
+        && data.priority in ['low', 'medium', 'high', 'urgent']
+        && data.ownerName is string && data.ownerName.size() <= 120
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.sourceInquiryId is string && data.sourceInquiryId.size() <= 128
+        && data.targetDate is string && data.targetDate.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProjectTask(data, projectId) {
+      return data.keys().hasAll([
+          'projectId', 'kind', 'title', 'description', 'status', 'priority',
+          'assignee', 'dueDate', 'ownerUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'projectId', 'kind', 'title', 'description', 'status', 'priority',
+          'assignee', 'dueDate', 'ownerUid', 'createdAt', 'updatedAt'
+        ])
+        && data.projectId is string && data.projectId == projectId && isValidId(data.projectId)
+        && data.kind in ['task', 'milestone']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 2000
+        && data.status in ['todo', 'in_progress', 'review', 'done', 'blocked']
+        && data.priority in ['low', 'medium', 'high', 'urgent']
+        && data.assignee is string && data.assignee.size() <= 120
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.dueDate is string && data.dueDate.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProjectActivity(data, projectId) {
+      return data.keys().hasAll(['projectId', 'message', 'authorUid', 'authorEmail', 'createdAt'])
+        && data.keys().hasOnly(['projectId', 'message', 'authorUid', 'authorEmail', 'createdAt'])
+        && data.projectId is string && data.projectId == projectId && isValidId(data.projectId)
+        && data.message is string && data.message.size() >= 2 && data.message.size() <= 1000
+        && data.authorUid is string && data.authorUid == request.auth.uid && isValidId(data.authorUid)
+        && data.authorEmail is string && data.authorEmail.size() >= 3 && data.authorEmail.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLookupHash(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidInquiryPublicStatus(data) {
+      return data.keys().hasAll(['referenceCode', 'statusLabel', 'updatedAt'])
+        && data.keys().hasOnly(['referenceCode', 'statusLabel', 'updatedAt'])
+        && data.referenceCode is string && data.referenceCode.size() >= 4 && data.referenceCode.size() <= 32
+        && data.statusLabel in ['Received', 'Under Review', 'Proposal Sent', 'Active Project', 'Archived']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInquiryConversionLock(data, inquiryId) {
+      return data.keys().hasAll(['inquiryId', 'projectId', 'projectCode', 'convertedByUid', 'createdAt'])
+        && data.keys().hasOnly(['inquiryId', 'projectId', 'projectCode', 'convertedByUid', 'createdAt'])
+        && data.inquiryId is string && data.inquiryId == inquiryId && isValidId(data.inquiryId)
+        && data.projectId is string && isValidId(data.projectId)
+        && data.projectCode is string && data.projectCode.size() >= 2 && data.projectCode.size() <= 32
+        && data.convertedByUid is string && data.convertedByUid == request.auth.uid && isValidId(data.convertedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    // 1. Admins collection (PII isolated; owner-only writes, self or owner get, owner anti-lockout)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerifiedUser() && (request.auth.uid == adminId || isOwnerEmail());
+      allow list: if isOwnerEmail();
+      allow create: if isValidId(adminId)
+        && isOwnerEmail()
+        && isValidAdminProfile(incoming(), adminId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(adminId)
+        && isOwnerEmail()
+        && isValidAdminProfile(incoming(), adminId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().email != 'mohammedrezzafahlevi@gmail.com' || incoming().active == true)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'updatedAt']);
+      allow delete: if isValidId(adminId)
+        && isOwnerEmail()
+        && existing().email != 'mohammedrezzafahlevi@gmail.com';
+    }
+
+    // 2. Inquiries collection
+    // Public visitors may ONLY submit a new inquiry with status=='new', priority=='medium', assignedTo==''
+    // Public visitors can NEVER read, list, update, or delete inquiries.
+    match /inquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().status == 'new'
+        && incoming().priority == 'medium'
+        && incoming().assignedTo == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(inquiryId)
+        && isAdmin()
+        && isValidInquiry(incoming())
+        && incoming().referenceCode == existing().referenceCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Triage & workflow transition
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'assignedTo', 'updatedAt'])
+          ||
+          // Action: Admin correction of scope/metadata
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'priority', 'assignedTo', 'category', 'topic',
+            'projectScope', 'budgetRange', 'timeline', 'organization', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(inquiryId) && isAdmin();
+
+      // 2a. Private internal notes & follow-ups (Split Collection PII/internal isolation)
+      match /notes/{noteId} {
+        allow get: if isValidId(inquiryId) && isValidId(noteId) && isAdmin();
+        allow list: if isAdmin();
+        allow create: if isValidId(inquiryId) && isValidId(noteId)
+          && isAdmin()
+          && isValidInquiryNote(incoming(), inquiryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/inquiries/$(inquiryId));
+        allow update: if isValidId(inquiryId) && isValidId(noteId)
+          && isAdmin()
+          && isValidInquiryNote(incoming(), inquiryId)
+          && incoming().inquiryId == existing().inquiryId
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'dueDate', 'completed', 'updatedAt'])
+          && exists(/databases/$(database)/documents/inquiries/$(inquiryId));
+        allow delete: if isValidId(inquiryId) && isValidId(noteId) && isAdmin();
+      }
+    }
+
+    // 2b. Zero-PII public inquiry status lookup shadow (direct get by 64-char SHA-256 hash only; never listable)
+    match /inquiry_status/{lookupHash} {
+      allow get: if isValidLookupHash(lookupHash);
+      allow list: if false;
+      allow create: if isValidLookupHash(lookupHash)
+        && isValidInquiryPublicStatus(incoming())
+        && incoming().statusLabel == 'Received'
+        && incoming().updatedAt == request.time
+        && !exists(/databases/$(database)/documents/inquiry_status/$(lookupHash));
+      allow update: if isValidLookupHash(lookupHash)
+        && isAdmin()
+        && isValidInquiryPublicStatus(incoming())
+        && incoming().referenceCode == existing().referenceCode
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['statusLabel', 'updatedAt']);
+      allow delete: if isValidLookupHash(lookupHash) && isAdmin();
+    }
+
+    // 2c. Atomic 1:1 Inquiry -> Project conversion lock (create-once, immutable, admin-only)
+    match /inquiry_conversion_locks/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(inquiryId)
+        && isAdmin()
+        && isValidInquiryConversionLock(incoming(), inquiryId)
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/inquiry_conversion_locks/$(inquiryId))
+        && exists(/databases/$(database)/documents/inquiries/$(inquiryId));
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 3. Projects collection (Admin-only)
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(projectId)
+        && isAdmin()
+        && isValidProject(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId)
+        && isAdmin()
+        && isValidProject(incoming())
+        && incoming().code == existing().code
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'clientName', 'summary', 'discipline', 'status',
+          'priority', 'ownerName', 'sourceInquiryId', 'targetDate', 'updatedAt'
+        ]);
+      allow delete: if isValidId(projectId) && isAdmin();
+
+      // 3a. Project milestones & tasks (Master Gate via parent project)
+      match /tasks/{taskId} {
+        allow get: if isValidId(projectId) && isValidId(taskId) && isAdmin();
+        allow list: if isAdmin();
+        allow create: if isValidId(projectId) && isValidId(taskId)
+          && isAdmin()
+          && isValidProjectTask(incoming(), projectId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            exists(/databases/$(database)/documents/projects/$(projectId))
+            || existsAfter(/databases/$(database)/documents/projects/$(projectId))
+          );
+        allow update: if isValidId(projectId) && isValidId(taskId)
+          && isAdmin()
+          && isValidProjectTask(incoming(), projectId)
+          && incoming().projectId == existing().projectId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'kind', 'title', 'description', 'status', 'priority', 'assignee', 'dueDate', 'updatedAt'
+            ])
+          )
+          && exists(/databases/$(database)/documents/projects/$(projectId));
+        allow delete: if isValidId(projectId) && isValidId(taskId) && isAdmin();
+      }
+
+      // 3b. Project activity history (Append-only, Master Gate via parent project)
+      match /activity/{entryId} {
+        allow get: if isValidId(projectId) && isValidId(entryId) && isAdmin();
+        allow list: if isAdmin();
+        allow create: if isValidId(projectId) && isValidId(entryId)
+          && isAdmin()
+          && isValidProjectActivity(incoming(), projectId)
+          && incoming().createdAt == request.time
+          && (
+            exists(/databases/$(database)/documents/projects/$(projectId))
+            || existsAfter(/databases/$(database)/documents/projects/$(projectId))
+          );
+        allow update: if false;
+        allow delete: if isValidId(projectId) && isValidId(entryId) && isAdmin();
+      }
+    }
+  }
+}

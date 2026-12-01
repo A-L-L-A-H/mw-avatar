@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  bun:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run rules:lint
+      - run: bun run test:db
+      - run: bun run test:web
+      - run: bun run test:ui
+      - run: bun run lint
+      - run: bun run build:all
+
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: RADAR tests
+        run: cd apps/radar && go test -race ./...
+      - name: E-ISP tests
+        run: cd apps/e-isp && go test -race ./...
+      - name: CALO tests
+        run: cd apps/calo && go test -race ./...

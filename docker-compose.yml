@@ -1,0 +1,28 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: avatar-mw-web:latest
+    container_name: avatar-mw-web
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Optional: connect the public workbench to a self-hosted RADAR daemon.
+      RADAR_API_URL: ${RADAR_API_URL:-}
+      RADAR_API_TOKEN: ${RADAR_API_TOKEN:-}
+      # Optional: other live integrations (leave blank for honest preview modes).
+      EISP_API_URL: ${EISP_API_URL:-}
+      EISP_API_TOKEN: ${EISP_API_TOKEN:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AVATAR_ALERT_WEBHOOK_URL: ${AVATAR_ALERT_WEBHOOK_URL:-}
+      AVATAR_ALERT_WEBHOOK_SECRET: ${AVATAR_ALERT_WEBHOOK_SECRET:-}
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
