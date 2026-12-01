@@ -40,3 +40,40 @@ This repository is the source of truth for AVATAR's brand, website and product b
 4. Modular monolith before premature microservices.
 5. Security, privacy, and maintainability are product features.
 6. AVATAR's attitude lives in the brand; technical interfaces remain clear and usable.
+
+
+## Documentation map
+
+### Brand and public site
+- [Master brand/business blueprint](docs/BLUEPRINT.md)
+- [Visual identity and logo specification](brand/IDENTITY.md)
+- [Brand voice and approved website copy](brand/VOICE-AND-WEBSITE.md)
+- [Website information architecture and page specification](docs/WEBSITE-SPEC.md)
+- [Service delivery playbook](services/SERVICE-PLAYBOOK.md)
+
+### RADAR product
+- [Product requirements](product/radar/PRD.md)
+- [Technical architecture](product/radar/ARCHITECTURE.md)
+- [Telemetry source/capability matrix](product/radar/TELEMETRY-MATRIX.md)
+- [Conceptual data model](product/radar/DATA-MODEL.md)
+- [Application roles and access scopes](product/radar/ACCESS-MATRIX.md)
+- [Security and privacy threat model](product/radar/SECURITY-PRIVACY.md)
+- [Installation and operations](product/radar/INSTALL-OPERATIONS.md)
+
+### Project governance
+- [Decision register](docs/DECISIONS.md)
+- [Open owner/pilot decisions](docs/OPEN-DECISIONS.md)
+- [Definition of Ready / Done](docs/DEFINITION-OF-READY.md)
+- [Planning completion and coding handoff](docs/READY-TO-CODE.md)
+- [QA and acceptance test plan](roadmap/QA-TEST-PLAN.md)
+- [Technical references](docs/REFERENCE-SOURCES.md)
+- [Glossary](docs/GLOSSARY.md)
+- [Product boundaries and truthful claims](PRODUCT-BOUNDARIES.md)
+- [Ordered backlog](roadmap/ISSUES.md)
+- [MVP delivery plan](roadmap/MVP.md)
+
+## Current phase
+
+The repository is in the **planning and documentation phase**. Brand, requirements, architecture, telemetry limits, security, deployment and acceptance documents are being matured before implementation. No working website, logo artwork or RADAR runtime is claimed until it is built and tested.
+
+Start implementation from [docs/READY-TO-CODE.md](docs/READY-TO-CODE.md), and resolve the owner/pilot-specific inputs in [docs/OPEN-DECISIONS.md](docs/OPEN-DECISIONS.md) at the relevant gate.
