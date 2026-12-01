@@ -26,6 +26,7 @@ This file records decisions that should not be casually reopened during implemen
 | D-020 | Marketing site and RADAR app are separate deployables sharing brand tokens/assets. | Locked | Independent release and security lifecycles. |
 | D-021 | Do not invent customers, metrics, testimonials, certifications, service guarantees or product capabilities. | Locked | Credibility depends on verifiable claims. |
 | D-022 | Exact OS packaging, first pilot router model/RouterOS version and collector intervals are validated in lab before being advertised. | Open validation | Hardware, version, topology and workload materially affect support. |
+| D-023 | Administrator-created Member accounts and a gated My Usage view are part of local MVP; sensitive categories remain network-aggregate only. | Locked | Satisfies registered-user access without exposing global network or sensitive personal-category data. |
 
 ## Change process
 
