@@ -63,6 +63,7 @@ RBAC must be enforced by the server/API, not just the frontend.
 - Router inventory: identity, RouterOS version, uptime/resources where available, interfaces and collector status.
 - Device/session discovery from supported sources (DHCP, Hotspot, PPPoE) where available.
 - Manual identity/device mapping with source and timestamp.
+- Administrator-created Member accounts with a gated My Usage view after explicit, evidence-backed network identity mapping.
 - Basic traffic collection from supported counters and/or configured flow telemetry.
 - Data freshness and collector health.
 - Dashboard: router status, known devices, sessions, upload/download and recent collection state.
@@ -144,7 +145,7 @@ Private-message inspection, HTTPS decryption, privacy bypass, automatic blocking
 
 Application accounts are separate from network identities, devices and sessions. See [ACCESS-MATRIX.md](ACCESS-MATRIX.md) and [DATA-MODEL.md](DATA-MODEL.md).
 
-Initial roles: Super Admin, Admin, Analyst and Viewer. An optional Member self-service role is P1, only after reliable identity mapping. Each account receives installation/site/router scope. Every permission is enforced server-side.
+Initial roles: Super Admin, Admin, Analyst, Viewer and Member. Member accounts are administrator-created and receive an explicit identity scope. A Member dashboard is enabled only after an evidence-backed account/device mapping is confirmed. Every permission is enforced server-side.
 
 Do not create an application account automatically from a DHCP lease. A Member account can only see an explicitly linked network identity and approved usage summary. Shared/ambiguous devices are not assigned as personal facts.
 
@@ -166,7 +167,7 @@ If a source does not provide a metric, show “not available” or “not config
 
 ## 11. Role and member access
 
-See [ACCESS-MATRIX.md](ACCESS-MATRIX.md). P0 supports operator roles. Member self-service is later and is not required to prove the initial local pilot. A Member sees only their explicitly linked network identity/device and approved usage summary. Sensitive categories remain aggregate-only.
+See [ACCESS-MATRIX.md](ACCESS-MATRIX.md). P0 supports operator roles and administrator-created Member accounts. A gated My Usage view is enabled only after explicit, evidence-backed identity mapping. A Member sees only their linked network identity/device and approved usage summary. If mapping is unavailable, the account remains unlinked and the UI says so. Sensitive categories remain aggregate-only.
 
 ## 12. Data lifecycle and source quality
 
