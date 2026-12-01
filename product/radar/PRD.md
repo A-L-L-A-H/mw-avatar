@@ -44,7 +44,8 @@ Initial roles:
 - Super Admin: initial bootstrap owner; full administration.
 - Admin: manage routers, identities, users and reports as granted.
 - Analyst: view analytics and export permitted reports.
-- Viewer: read-only views.
+- Viewer: read-only views within assigned scope.
+- Member: self-service access to only an explicitly linked network identity/device and approved usage summary; no global network access or sensitive-category details. Member accounts are created by an administrator.
 
 RBAC must be enforced by the server/API, not just the frontend.
 
