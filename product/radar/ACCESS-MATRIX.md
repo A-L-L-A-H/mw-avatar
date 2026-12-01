@@ -19,15 +19,15 @@ A DHCP device is not automatically a person. Do not automatically create an appl
 | Admin | Operates routers, device registry, users and reports | Assigned installation/sites |
 | Analyst | Reviews telemetry and reports | Assigned installation/sites and approved data classes |
 | Viewer | Read-only operational visibility | Explicitly assigned site/router |
-| Member (later/P1) | Optional self-service user view | Only linked network identity and explicitly assigned devices |
+| Member (P0, gated) | Self-service usage view | Only explicitly linked network identity and approved devices |
 
-The initial local pilot may begin with Super Admin and Admin. Add Analyst and Viewer before inviting multiple operational users. Member self-service is a later feature because identity attribution and access controls must be proven first.
+The local pilot must support administrator-created Member accounts and a safe My Usage view when identity mapping is verified. Analyst and Viewer are operational roles. If a network source cannot support reliable mapping, the Member account remains unlinked and must not display invented personal usage.
 
 ## 3. Permission matrix
 
 Legend: **Full** = create/read/update/delete as documented; **Read** = view only; **Scoped** = only assigned scope; **Aggregate** = summaries only; **No** = inaccessible.
 
-| Capability | Super Admin | Admin | Analyst | Viewer | Member (P1) |
+| Capability | Super Admin | Admin | Analyst | Viewer | Member (P0, gated) |
 |---|---|---|---|---|---|
 | Manage app accounts/roles | Full | Limited by Super Admin policy | No | No | No |
 | Manage router profiles | Full | Full | No | No | No |
@@ -71,7 +71,7 @@ Do not auto-link based only on display name, IP or MAC. If the source cannot rel
 
 ## 6. Member self-service guardrails
 
-If a Member role is implemented:
+Member self-service is part of the P0 account model, but personal usage visibility is gated on verified mapping:
 - They see only their own explicitly linked account/device/session and approved usage summary.
 - They cannot browse other users, router configuration, global traffic or source credentials.
 - They cannot see sensitive-category details.
