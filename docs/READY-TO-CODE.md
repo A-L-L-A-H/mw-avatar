@@ -29,7 +29,8 @@ This does not mean the website, logo or RADAR application has been coded or rele
 - Product positioning and boundaries.
 - Local first-run Super Admin journey.
 - Application user vs network identity vs device vs session model.
-- Initial roles and RBAC.
+- Initial roles and RBAC: Super Admin, Admin, Analyst, Viewer and scoped Member.
+- Administrator-created Member accounts with a gated My Usage view after explicit, evidence-backed network identity mapping; sensitive category detail remains aggregate-only.
 - P0/P1/P2 functional scope.
 - Data model and telemetry matrix.
 - Provenance, freshness, inference and attribution rules.
