@@ -229,3 +229,25 @@ AVATAR can grow across products, services and experiments without changing its c
 The first proof point is RADAR: a real, useful product with a focused MVP and clear deployment story.
 
 **AVATAR. WE BUILD THE STUFF THAT MAKES THE STUFF WORK.**
+
+## 12. Supporting specifications and source of truth
+
+This master blueprint is complemented by more specific documents; do not copy conflicting requirements into implementation tickets.
+
+- Brand art direction and vector logo: [brand/IDENTITY.md](../brand/IDENTITY.md)
+- Approved voice and web copy: [brand/VOICE-AND-WEBSITE.md](../brand/VOICE-AND-WEBSITE.md)
+- Route-by-route public site behavior: [docs/WEBSITE-SPEC.md](WEBSITE-SPEC.md)
+- Service scoping and engagement model: [services/SERVICE-PLAYBOOK.md](../services/SERVICE-PLAYBOOK.md)
+- RADAR requirements: [product/radar/PRD.md](../product/radar/PRD.md)
+- RADAR data and telemetry truth: [TELEMETRY-MATRIX.md](../product/radar/TELEMETRY-MATRIX.md), [DATA-MODEL.md](../product/radar/DATA-MODEL.md)
+- Roles and privacy: [ACCESS-MATRIX.md](../product/radar/ACCESS-MATRIX.md), [SECURITY-PRIVACY.md](../product/radar/SECURITY-PRIVACY.md)
+- Install/operations: [INSTALL-OPERATIONS.md](../product/radar/INSTALL-OPERATIONS.md)
+- Decision register: [DECISIONS.md](DECISIONS.md)
+- Remaining owner/pilot inputs: [OPEN-DECISIONS.md](OPEN-DECISIONS.md)
+- Ready-to-code gate: [READY-TO-CODE.md](READY-TO-CODE.md)
+
+## 13. Current product maturity boundary
+
+The documents specify intent and acceptance, not shipped capability. Before public launch or customer promises, mark each RADAR capability as planned, prototype, beta or released according to evidence. Before MikroTik support is advertised, verify the exact model, RouterOS release, read-only permissions, topology and telemetry source against a lab/pilot environment.
+
+The first local pilot may show router/interface totals and discovered devices/sessions. Per-device or per-user traffic is only accepted when a source actually provides it and the mapping can be validated. Category analytics are later, metadata-based and bounded by privacy and visibility rules.
