@@ -39,4 +39,4 @@ For any proposed reversal:
 
 ## Coding gate
 
-D-001 through D-021 are the current product/architecture baseline. D-022 must be validated during the first technical discovery/lab step, not guessed in marketing copy.
+D-001 through D-023 are the current product/architecture baseline. D-022 must be validated during the first technical discovery/lab step, not guessed in marketing copy.
