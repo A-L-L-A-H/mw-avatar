@@ -112,3 +112,21 @@ Do not claim category coverage until validated against actual telemetry. Encrypt
 ## MVP definition of done
 
 A feature is not complete because a screen exists. It is done when implementation, tests, failure behavior, docs and acceptance evidence exist. Record unsupported router variants and missing telemetry explicitly.
+
+## Documentation baseline and coding handoff
+
+The planning set now includes:
+- Master brand/business blueprint and approved copy.
+- Visual identity and logo specification.
+- Route-by-route website specification and canonical v0 build prompt.
+- Service playbook and engagement shape.
+- RADAR PRD, architecture, conceptual data model and telemetry matrix.
+- App roles/access scopes and security/privacy threat model.
+- Installation/operations, QA test plan and glossary.
+- Decision register, open owner/pilot decisions and Definition of Ready/Done.
+
+See [docs/READY-TO-CODE.md](../docs/READY-TO-CODE.md). The documentation baseline is ready for implementation slicing. It does not mean the site, logo or RADAR app has been implemented.
+
+## Remaining owner inputs
+
+See [docs/OPEN-DECISIONS.md](../docs/OPEN-DECISIONS.md). The first implementation can begin with brand/website work and RADAR foundation. Before RouterOS compatibility is declared or per-user metrics accepted, capture the actual router model, firmware, permissions, configuration, topology and counter evidence. Before desktop release, select and test the first operating system. Before public launch, confirm contact/legal details and domain/name clearance.
