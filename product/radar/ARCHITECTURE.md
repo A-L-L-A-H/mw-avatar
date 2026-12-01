@@ -163,3 +163,42 @@ Release tests: install/upgrade/uninstall and desktop packaging for supported OS.
 - No claim of complete HTTPS visibility.
 - Device identity is not human identity.
 - Stale telemetry is not live telemetry.
+
+## 12. Verified RouterOS reference constraints
+
+Use [docs/REFERENCE-SOURCES.md](../../docs/REFERENCE-SOURCES.md) as the reference index. The current official MikroTik documentation trail establishes these implementation constraints:
+
+- RouterOS API uses TCP 8728 and secure API on 8729; API-SSL certificate behavior must be reviewed and validated. Do not silently disable TLS verification.
+- RouterOS REST is a RouterOS v7 feature and is exposed through the web service. Use HTTPS with a trusted certificate for production; do not use plain HTTP for production credentials.
+- RouterOS Traffic Flow supports NetFlow v1/v5/v9 and IPFIX. MikroTik documents that Traffic Flow sees CPU-processed traffic and does not see hardware-offloaded traffic such as hardware-offloaded bridged traffic.
+- HotSpot active-session information can expose username, address, MAC and session attributes when HotSpot is in use.
+- PPP active information and RADIUS accounting depend on the configured PPP/AAA path.
+- DHCP leases provide endpoint/address mapping, not verified human identity.
+- RouterOS DNS can serve remote clients when configured as a resolver; if remote DNS requests are enabled, access to port 53 must be restricted to known hosts. RADAR must not enable or reconfigure this automatically.
+
+These are source-level constraints, not a promise that every field is available on every RouterOS release. Exact endpoint names, permissions, object properties, TLS behavior and supported commands must be verified against the chosen router firmware and lab fixtures.
+
+## 13. Per-user traffic feasibility gate
+
+Do not implement the UI as though API inventory automatically means per-user analytics.
+
+For the pilot:
+1. Identify which session/account models are active (HotSpot, PPP/PPPoE, RADIUS or none).
+2. Verify whether the source exposes per-session counters in the actual configuration.
+3. If only interface counters exist, show interface-level totals only.
+4. If a flow collector is required, validate topology, hardware offload, exporter fields and identity correlation before promising per-device visibility.
+5. Leave unmatched flow records unattributed.
+
+## 14. Frontend and desktop boundary
+
+The domain services and collector lifecycle must be independent of Wails. Wails is a desktop presentation shell, not the product's application architecture. The same application services and embedded frontend should be usable in a native desktop mode and a headless HTTP server mode. Avoid making core behavior depend on desktop-only bindings.
+
+## 15. Detailed companion specifications
+
+- [Data model](DATA-MODEL.md)
+- [Telemetry matrix](TELEMETRY-MATRIX.md)
+- [Role/access matrix](ACCESS-MATRIX.md)
+- [Security and privacy](SECURITY-PRIVACY.md)
+- [Installation and operations](INSTALL-OPERATIONS.md)
+- [QA test plan](../../roadmap/QA-TEST-PLAN.md)
+- [Decision register](../../docs/DECISIONS.md)
