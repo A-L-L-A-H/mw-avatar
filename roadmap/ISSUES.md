@@ -1,0 +1,134 @@
+# AVATAR / RADAR — Ordered Issue Backlog
+
+Use these as issue titles and acceptance scopes. Keep work small, testable and independently reviewable. Dependencies are noted. Do not mark done without code/assets, tests where applicable, and evidence.
+
+## Brand and website
+
+### AV-001 — Repository conventions and project map
+Set contribution rules, branch/commit conventions, docs index, decision log and project map.  
+Done: README links resolve; ownership boundaries between brand site and RADAR runtime are explicit.
+
+### AV-002 — AVATAR brand system and copy freeze
+Finalize brand descriptor, manifesto, voice, service families and product hierarchy.  
+Done: AVATAR is parent; Products/Services/Workshop are distinct; RADAR is first product; no invented claims.
+
+### AV-003 — Logo exploration: Split A, Offset Gate, Workshop Stamp
+Create three original vector studies and compare them in a temporary brand-studies page.  
+Done: rationale and selected direction documented; no stock icon or raster AI logo.
+
+### AV-004 — Final AVATAR logo asset set
+Deliver primary/stacked/mark/wordmark and black/reversed/acid variants, favicon and app icon.  
+Done: clean SVG; recognizable at small size; one-color print test passes.
+
+### AV-005 — AVATAR visual tokens and graphic vocabulary
+Implement palette, typography, spacing, texture, grid, Split-A motif and motion rules.  
+Done: tokens are reusable; contrast and responsive checks pass.
+
+### AV-006 — Homepage art direction and implementation
+Build editorial hero, manifesto, service entry points, products, workshop, process and final CTA.  
+Done: no repeated generic card grids; content hierarchy works on desktop/mobile.
+
+### AV-007 — Products and RADAR product page
+Build product catalog and RADAR landing page with illustrative, labelled UI visuals.  
+Done: parent/product relationship clear; no false live data or overclaimed visibility.
+
+### AV-008 — Services pages: CONNECT, HOST, BUILD, RUN
+Build overview plus four detail pages and inquiry CTAs.  
+Done: capabilities accurately represented; no fake case studies, SLAs or certifications.
+
+### AV-009 — Workshop, About and Contact
+Build field notes/experiments, manifesto page and honest contact form/mailto fallback.  
+Done: no fabricated activity; contact never fakes success.
+
+### AV-010 — Website QA, SEO and deployment
+Verify route links, metadata, OG, favicon, mobile, keyboard, reduced motion, performance and VPS deployment docs.  
+Done: public website deploys independently at avatar.net.id.
+
+## RADAR foundation and access
+
+### AV-011 — Go modular-monolith scaffold
+Create app entrypoint, config, dependency wiring, structured logging, graceful shutdown and health endpoint.  
+Done: local executable starts; tests and lint pass.
+
+### AV-012 — SQLite schema and migrations
+Create initial migration framework and core tables for users, roles, routers, devices, identities, sessions, telemetry and audit.  
+Done: clean DB migrates; version recorded; migration tests pass.
+
+### AV-013 — First-run Super Admin bootstrap
+Implement atomic one-time bootstrap only when no application user exists.  
+Done: concurrent requests cannot create multiple first admins; bootstrap closes after success; recovery documented.
+
+### AV-014 — Authentication, sessions and RBAC
+Implement Argon2id, secure sessions, CSRF protections and server-side role checks.  
+Done: unauthorized actions fail at API layer; tests cover roles and session expiry.
+
+### AV-015 — Audit log and secret storage
+Encrypt router secrets using authenticated encryption; audit privilege and credential changes; redact logs.  
+Done: secrets not stored plaintext; encryption key is stored/protected separately from DB backup.
+
+## MikroTik and collection
+
+### AV-016 — Router profile and connection diagnostics
+Add router label/address/port/protocol and secure credential handling; test connectivity.  
+Done: clear auth/network/TLS/protocol errors; default read-only guidance.
+
+### AV-017 — RouterOS capability discovery
+Detect version and supported commands; isolate API and REST adapters.  
+Done: unsupported commands are not shown as available; verified lab matrix documented.
+
+### AV-018 — Router inventory and interface discovery
+Collect identity, version, resource state and interface information where supported.  
+Done: every fact has observation time and source; failures appear as stale/unavailable.
+
+### AV-019 — Device and network identity discovery
+Read supported DHCP leases, Hotspot and PPPoE sessions; distinguish app users, network identities and devices.  
+Done: identity attribution has source/confidence/time; MAC/IP is not represented as a human.
+
+### AV-020 — Traffic collector and aggregation
+Implement bounded polling, timeouts/backoff/jitter, counter delta/reset handling and durable samples.  
+Done: missing data is not zero; units and aggregation windows are correct; collector health visible.
+
+### AV-021 — RADAR dashboard, reports and CSV export
+Build router, device/session and bandwidth overview, time filters, daily summaries and export.  
+Done: data provenance/freshness visible; CSV respects selected range/timezone.
+
+### AV-022 — Local packaging, backup/restore and pilot
+Package the agreed desktop OS target, embed UI, add data directory, restart persistence, backup/restore and end-to-end pilot.  
+Done: install → bootstrap → connect router → discover → collect → dashboard → export → restart succeeds.
+
+## After MVP / expansion
+
+### AV-023 — NetFlow/IPFIX collector
+Add v5/v9/IPFIX ingest with exporter config, sampling metadata and retention.
+
+### AV-024 — Syslog and DNS metadata collectors
+Collect authorized network events and available DNS metadata with minimization and retention.
+
+### AV-025 — Domain/service classification engine
+Add configurable sources/rules, versioning, evidence/confidence, expiry and category summaries. Never imply user intent or full HTTPS visibility.
+
+### AV-026 — VPS systemd installer and secure deployment
+Create verified installer, unprivileged service, HTTPS reverse proxy guidance, backup/upgrade/rollback and WireGuard connectivity guide.
+
+### AV-027 — Multi-router and multi-site operations
+Add router grouping, site model, collection diagnostics and safe scaling.
+
+### AV-028 — Edge Collector and secure synchronization
+Future outbound authenticated edge-to-server telemetry with local buffer and replay protection.
+
+### AV-029 — PostgreSQL option and scale testing
+Add only when SQLite scale/concurrency evidence requires it; test migrations and deployment paths.
+
+### AV-030 — Retention, export governance and operational hardening
+Retention policies, privacy notice, audit review, restore drills and release security checks.
+
+## Suggested milestone grouping
+
+- **M0 Brand foundation:** AV-001 to AV-005.
+- **M1 Public website:** AV-006 to AV-010.
+- **M2 RADAR core and identity:** AV-011 to AV-015.
+- **M3 MikroTik and analytics:** AV-016 to AV-021.
+- **M4 Local desktop pilot:** AV-022.
+- **M5 Self-hosted and advanced telemetry:** AV-023 to AV-030.
+
+Keep issues ordered by dependency. Do not start category classification before the collection pipeline and provenance model are reliable.
