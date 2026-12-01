@@ -1,0 +1,85 @@
+/* @avatar/admin-shell layout styles */
+.admin-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+
+.admin-shell-header {
+  min-height: 76px;
+  background: var(--surface-obsidian);
+  color: var(--ink-on-dark);
+  border-bottom: 4px solid var(--merah);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 24px;
+}
+
+.admin-shell-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.admin-shell-brand strong {
+  font: 900 20px/1 var(--font-barlow);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-shell-brand span {
+  font: 600 10px var(--font-ibm-mono);
+  letter-spacing: 0.08em;
+  color: var(--muted-on-dark);
+}
+
+.admin-shell-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-shell-meta {
+  font: 600 10px var(--font-ibm-mono);
+  letter-spacing: 0.08em;
+  color: var(--muted-on-dark);
+}
+
+.admin-shell-body {
+  flex: 1;
+  width: min(100%, 1360px);
+  margin: 0 auto;
+  padding: 32px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.admin-data-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-metric-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line-on-dark);
+}
+
+.admin-metric-strip .avatar-metric-cell {
+  border-right: 1px solid var(--line-on-dark);
+}
+
+.admin-metric-strip .avatar-metric-cell:last-child {
+  border-right: 0;
+}
+
+@media (max-width: 900px) {
+  .admin-metric-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

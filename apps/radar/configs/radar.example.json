@@ -1,0 +1,12 @@
+{
+  "listen_addr": "127.0.0.1:8787",
+  "data_file": "./data/radar-state.json",
+  "seed_demo": true,
+  "mikrotik": {
+    "enabled": false,
+    "base_url": "https://192.168.88.1",
+    "username": "radar-readonly",
+    "poll_interval_seconds": 60,
+    "insecure_skip_verify": false
+  }
+}

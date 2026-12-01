@@ -1,0 +1,409 @@
+openapi: 3.1.0
+info:
+  title: AVATAR Web Backend API
+  version: 2026.12.0
+  description: >
+    Production HTTP API specification for AVATAR (System Health, Public Inquiries & Async Webhook,
+    CALO Hosted Public MoE AI Gateway, RADAR Telemetry Sandbox/Bridge, and E-ISP Billing & Safe Isolir).
+servers:
+  - url: http://localhost:3000
+    description: Local Development Server
+  - url: https://avatar.net.id
+    description: Production Domain
+tags:
+  - name: Health
+  - name: Inquiries
+  - name: CALO
+  - name: RADAR
+  - name: E-ISP
+
+components:
+  securitySchemes:
+    CaloBearerKey:
+      type: http
+      scheme: bearer
+      bearerFormat: calo-guest-*
+      description: Guest or issued CALO API key minted via POST /api/calo.
+    SandboxSessionHeader:
+      type: apiKey
+      in: header
+      name: X-Avatar-Sandbox-Session
+      description: Per-browser-tab session identifier isolating RADAR and E-ISP sandbox states.
+  schemas:
+    ApiErrorEnvelope:
+      type: object
+      required: [error, requestId]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              examples: [invalid_input, rate_limited, duplicate_payment_conflict, stale_batch_snapshot, endpoint_retired]
+            message:
+              type: string
+            field:
+              type: string
+            retryAfterSeconds:
+              type: integer
+        requestId:
+          type: string
+          examples: [req_9f8e7d6c5b4a]
+    InquirySubmission:
+      type: object
+      required: [name, email, category, topic, message]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email, maxLength: 160 }
+        organization: { type: string, maxLength: 120 }
+        category: { type: string, enum: [contact, project_proposal, collaboration, partnership] }
+        topic: { type: string, minLength: 2, maxLength: 120 }
+        projectScope: { type: string, maxLength: 500 }
+        budgetRange: { type: string, maxLength: 80 }
+        timeline: { type: string, maxLength: 80 }
+        message: { type: string, minLength: 10, maxLength: 4000 }
+        locale: { type: string, enum: [id, en], default: id }
+        website: { type: string, description: Honeypot field; must remain empty. }
+    CaloChatMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [system, user, assistant] }
+        content: { type: string, minLength: 1 }
+    CaloCompletionRequest:
+      type: object
+      required: [model, messages]
+      properties:
+        model:
+          type: string
+          enum: [calo-kilat, joki-naskah, dukun-kode, adem-adab, penipu-halu]
+        messages:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/CaloChatMessage' }
+        stream:
+          type: boolean
+          default: false
+        simulateOutage:
+          type: boolean
+          default: false
+        locale:
+          type: string
+          enum: [id, en]
+    EispActionRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum:
+            - preset
+            - sync
+            - generate-invoices
+            - qris-create
+            - qris-resolve
+            - record-cash-payment
+            - settle-technician-cash
+            - preview-isolate-overdue
+            - isolate-overdue
+            - subscriber-action
+            - run-queue
+            - reset
+        preset: { type: string, enum: [rtrw-3pop, kos-hotspot, tanggal-20] }
+        routerId: { type: string }
+        invoiceId: { type: string }
+        refId: { type: string }
+        outcome: { type: string, enum: [PAID, FAILED] }
+        collectorName: { type: string }
+        notes: { type: string }
+        confirmBatchToken: { type: string }
+        subscriberId: { type: string }
+        jobAction: { type: string, enum: [ISOLATE, RESTORE] }
+        executeNow: { type: boolean }
+
+paths:
+  /api/health:
+    get:
+      tags: [Health]
+      summary: Backend operational health and anonymized circuit breaker status
+      responses:
+        '200':
+          description: Service health snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service, timestamp, calo, radar, eisp, inquiryWebhook]
+                properties:
+                  status: { type: string, enum: [ok, degraded] }
+                  service: { type: string }
+                  timestamp: { type: string, format: date-time }
+                  calo: { type: object }
+                  radar: { type: object }
+                  eisp: { type: object }
+                  inquiryWebhook: { type: object }
+
+  /api/inquiries:
+    post:
+      tags: [Inquiries]
+      summary: Validate inquiry payload, mint lookup token/hash, and trigger optional webhook
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InquirySubmission' }
+      responses:
+        '201':
+          description: Inquiry validated and accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  inquiry: { type: object }
+                  lookupToken: { type: string }
+                  lookupHash: { type: string }
+                  webhookStatus: { type: string, enum: [unconfigured, delivered, deduplicated, failed] }
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+        '429':
+          description: IP rate limit exceeded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+
+  /api/inquiries/notify:
+    post:
+      tags: [Inquiries]
+      summary: Dispatch zero-PII owner webhook notification for a submitted inquiry reference
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [referenceCode, category, topic]
+              properties:
+                referenceCode: { type: string, pattern: '^AVT-\\d{4}-[A-Z0-9]{4,8}$' }
+                category: { type: string, enum: [contact, project_proposal, collaboration, partnership] }
+                topic: { type: string, maxLength: 120 }
+                locale: { type: string, enum: [id, en] }
+      responses:
+        '200':
+          description: Delivery result (honest unconfigured status if webhook URL unset)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [unconfigured, delivered, deduplicated, failed] }
+                  referenceCode: { type: string }
+                  attempts: { type: integer }
+                  requestId: { type: string }
+        '400':
+          description: Invalid notification payload
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+
+  /api/calo:
+    get:
+      tags: [CALO]
+      summary: Inspect CALO Hosted Public MoE status, specialist catalog, quota, and redacted traces
+      parameters:
+        - name: key
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: CALO workspace status
+    post:
+      tags: [CALO]
+      summary: Mint guest API key (3/hour/IP); reset-key is retired (410 Gone)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [mint-key, reset-key] }
+      responses:
+        '200':
+          description: Newly minted guest key and quota snapshot
+        '410':
+          description: Retired endpoint (reset-key disabled)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+        '429':
+          description: Guest key minting rate limit exceeded (3/hr/IP)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+
+  /api/calo/v1/models:
+    get:
+      tags: [CALO]
+      summary: OpenAI-compatible CALO specialist alias catalog
+      responses:
+        '200':
+          description: List of specialist MoE aliases
+
+  /api/calo/v1/chat/completions:
+    post:
+      tags: [CALO]
+      summary: OpenAI-compatible chat completions routed through AVATAR CALO Hosted Public MoE
+      security:
+        - CaloBearerKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CaloCompletionRequest' }
+      responses:
+        '200':
+          description: Standard JSON completion or SSE chunk stream when stream=true
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  object: { type: string, enum: [chat.completion] }
+                  model: { type: string }
+                  choices: { type: array, items: { type: object } }
+                  usage: { type: object }
+                  calo: { type: object }
+            text/event-stream:
+              schema:
+                type: string
+                description: OpenAI SSE frames (data: {"object":"chat.completion.chunk",...}) ending in data: [DONE]
+        '400':
+          description: Invalid model or prompt payload
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+        '401':
+          description: Missing or invalid guest/API key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+        '429':
+          description: RPM, TPM, or daily quota exceeded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+        '502':
+          description: Primary and fallback MoE lanes unavailable (quota refunded)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+
+  /api/radar:
+    get:
+      tags: [RADAR]
+      summary: Fetch RADAR telemetry overview or privacy-safe usage report
+      security:
+        - SandboxSessionHeader: []
+      parameters:
+        - name: report
+          in: query
+          required: false
+          schema: { type: string, enum: [csv, json, markdown] }
+        - name: anonymize
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Telemetry overview or formatted report body
+    post:
+      tags: [RADAR]
+      summary: Ingest MikroTik logs, map device identities, classify domains, or reset sandbox
+      security:
+        - SandboxSessionHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [ingest, map-device, classify, reset] }
+                router: { type: string }
+                rawLog: { type: string }
+                deviceId: { type: string }
+                label: { type: string }
+                owner: { type: string }
+                group: { type: string }
+                domain: { type: string }
+      responses:
+        '200':
+          description: Updated telemetry snapshot or classification result
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+
+  /api/eisp:
+    get:
+      tags: [E-ISP]
+      summary: Fetch E-ISP billing snapshot or export portable RouterOS v7 .rsc script
+      security:
+        - SandboxSessionHeader: []
+      parameters:
+        - name: export
+          in: query
+          required: false
+          schema: { type: string, enum: [script] }
+      responses:
+        '200':
+          description: Billing snapshot or portable MikroTik script
+    post:
+      tags: [E-ISP]
+      summary: Execute E-ISP billing, QRIS, cash reconciliation, or 2-phase safe isolir action
+      security:
+        - SandboxSessionHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EispActionRequest' }
+      responses:
+        '200':
+          description: Action result and updated E-ISP snapshot
+        '400':
+          description: Invalid request or unknown action
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+        '404':
+          description: Invoice, subscriber, or QRIS session not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }
+        '409':
+          description: Duplicate payment conflict or stale overdue batch snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorEnvelope' }

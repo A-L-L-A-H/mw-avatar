@@ -1,0 +1,251 @@
+{
+  "entities": {
+    "AdminProfile": {
+      "title": "AdminProfile",
+      "description": "Authorized AVATAR administrator profile for RBAC verification.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "admin"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "Inquiry": {
+      "title": "Inquiry",
+      "description": "Publicly submitted contact message or project inquiry managed internally by AVATAR admins.",
+      "type": "object",
+      "properties": {
+        "referenceCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 200 },
+        "organization": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "category": {
+          "type": "string",
+          "enum": ["contact", "project_proposal", "collaboration", "partnership", "general"]
+        },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "projectScope": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "budgetRange": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "timeline": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "locale": { "type": "string", "enum": ["en", "id"] },
+        "status": {
+          "type": "string",
+          "enum": [
+            "new",
+            "reviewing",
+            "qualified",
+            "in_discussion",
+            "proposal_sent",
+            "accepted",
+            "rejected",
+            "archived"
+          ]
+        },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "assignedTo": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "referenceCode",
+        "name",
+        "email",
+        "organization",
+        "category",
+        "topic",
+        "projectScope",
+        "budgetRange",
+        "timeline",
+        "message",
+        "locale",
+        "status",
+        "priority",
+        "assignedTo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InquiryNote": {
+      "title": "InquiryNote",
+      "description": "Private internal admin note or follow-up item attached to an inquiry. Never exposed publicly.",
+      "type": "object",
+      "properties": {
+        "inquiryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["internal_note", "follow_up", "status_change"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "dueDate": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "completed": { "type": "boolean" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "inquiryId",
+        "kind",
+        "content",
+        "dueDate",
+        "completed",
+        "authorUid",
+        "authorEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Lightweight AVATAR project record tracked inside the Admin Dashboard.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "summary": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "discipline": {
+          "type": "string",
+          "enum": ["connect", "host", "build", "run", "radar", "e-isp", "calo", "mixed"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["planning", "active", "on_hold", "completed", "archived"]
+        },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "ownerName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sourceInquiryId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "targetDate": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code",
+        "title",
+        "clientName",
+        "summary",
+        "discipline",
+        "status",
+        "priority",
+        "ownerName",
+        "ownerUid",
+        "sourceInquiryId",
+        "targetDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InquiryPublicStatus": {
+      "title": "InquiryPublicStatus",
+      "description": "Zero-PII public status shadow document keyed by SHA-256(referenceCode:lookupToken).",
+      "type": "object",
+      "properties": {
+        "referenceCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "statusLabel": {
+          "type": "string",
+          "enum": ["Received", "Under Review", "Proposal Sent", "Active Project", "Archived"]
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referenceCode", "statusLabel", "updatedAt"]
+    },
+    "InquiryConversionLock": {
+      "title": "InquiryConversionLock",
+      "description": "Immutable 1:1 idempotency lock preventing duplicate project creation from a single inquiry.",
+      "type": "object",
+      "properties": {
+        "inquiryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "projectCode": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "convertedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inquiryId", "projectId", "projectCode", "convertedByUid", "createdAt"]
+    },
+    "ProjectTask": {
+      "title": "ProjectTask",
+      "description": "Milestone or actionable task under an AVATAR project.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["task", "milestone"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "status": {
+          "type": "string",
+          "enum": ["todo", "in_progress", "review", "done", "blocked"]
+        },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "assignee": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "dueDate": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "projectId",
+        "kind",
+        "title",
+        "description",
+        "status",
+        "priority",
+        "assignee",
+        "dueDate",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectActivity": {
+      "title": "ProjectActivity",
+      "description": "Append-only operational activity note under an AVATAR project.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "message", "authorUid", "authorEmail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminProfile" },
+      "description": "Admin role allowlist managed by verified AVATAR owners."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/Inquiry" },
+      "description": "Public inquiry submissions (write-once create) and admin-only triage/workflow state."
+    },
+    "/inquiries/{inquiryId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/InquiryNote" },
+      "description": "Private internal admin notes and follow-ups isolated from public access."
+    },
+    "/inquiry_status/{lookupHash}": {
+      "schema": { "$ref": "#/entities/InquiryPublicStatus" },
+      "description": "Zero-PII public status lookup shadow keyed by SHA-256(referenceCode:lookupToken)."
+    },
+    "/inquiry_conversion_locks/{inquiryId}": {
+      "schema": { "$ref": "#/entities/InquiryConversionLock" },
+      "description": "Immutable 1:1 idempotency lock guaranteeing at most one project per inquiry."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Internal AVATAR projects managed by verified administrators."
+    },
+    "/projects/{projectId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/ProjectTask" },
+      "description": "Milestones and tasks belonging to a specific AVATAR project."
+    },
+    "/projects/{projectId}/activity/{entryId}": {
+      "schema": { "$ref": "#/entities/ProjectActivity" },
+      "description": "Append-only project activity entries recorded by administrators."
+    }
+  }
+}
