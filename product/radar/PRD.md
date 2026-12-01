@@ -139,3 +139,41 @@ A pilot is accepted when:
 ## 8. Out of scope for initial pilot
 
 Private-message inspection, HTTPS decryption, privacy bypass, automatic blocking/firewall changes, full ISP billing, SaaS billing, AI judgments about individuals, and guaranteed identification of every person behind shared devices, NAT or VPN.
+
+## 9. Identity, accounts and access scope
+
+Application accounts are separate from network identities, devices and sessions. See [ACCESS-MATRIX.md](ACCESS-MATRIX.md) and [DATA-MODEL.md](DATA-MODEL.md).
+
+Initial roles: Super Admin, Admin, Analyst and Viewer. An optional Member self-service role is P1, only after reliable identity mapping. Each account receives installation/site/router scope. Every permission is enforced server-side.
+
+Do not create an application account automatically from a DHCP lease. A Member account can only see an explicitly linked network identity and approved usage summary. Shared/ambiguous devices are not assigned as personal facts.
+
+Sensitive category results remain network-level aggregates by default; the default product does not expose a named person's sensitive category history.
+
+## 10. Pilot telemetry truth
+
+The first pilot's capabilities depend on actual router configuration:
+- API polling can discover supported router resources and records, but is not a universal per-device traffic source.
+- DHCP leases are device evidence, not human identity.
+- HotSpot and PPP active sessions can provide account/address/session evidence when those services are used.
+- Per-session byte counters must be verified for the selected RouterOS setup.
+- Interface counters provide interface totals only.
+- Per-user/device historical traffic requires a verified per-session source or a separate flow/accounting source.
+- Traffic Flow is P1 because it requires configuration and has hardware-offload coverage limits.
+- DNS metadata is optional P1 and must come from a source that demonstrably preserves relevant client/query information.
+
+If a source does not provide a metric, show “not available” or “not configured”; do not estimate per-user values from interface totals.
+
+## 11. Role and member access
+
+See [ACCESS-MATRIX.md](ACCESS-MATRIX.md). P0 supports operator roles. Member self-service is later and is not required to prove the initial local pilot. A Member sees only their explicitly linked network identity/device and approved usage summary. Sensitive categories remain aggregate-only.
+
+## 12. Data lifecycle and source quality
+
+Use [DATA-MODEL.md](DATA-MODEL.md) for canonical entities, timestamps, identity history, attribution confidence, raw/aggregate retention and idempotency. Use [TELEMETRY-MATRIX.md](TELEMETRY-MATRIX.md) for source-specific capability and caveats. Use [SECURITY-PRIVACY.md](SECURITY-PRIVACY.md) for collection boundaries and [INSTALL-OPERATIONS.md](INSTALL-OPERATIONS.md) for deployment lifecycle.
+
+## 13. Required pre-pilot evidence
+
+Record exact router model/board, RouterOS version/packages, transport and certificate, read-only permissions, DHCP/HotSpot/PPP/RADIUS configuration, bridge/VLAN/NAT/offload topology, DNS path, available counters and sample traffic comparison. Do not claim a supported integration from a successful TCP connection alone.
+
+See [docs/OPEN-DECISIONS.md](../../docs/OPEN-DECISIONS.md) and [docs/REFERENCE-SOURCES.md](../../docs/REFERENCE-SOURCES.md).
