@@ -23,7 +23,7 @@
     "radar:serve": "cd apps/radar && go run ./cmd/radar serve",
     "radar-ui:build": "bun run --filter @avatar/radar-ui-app build",
     "radar-ui:dev": "bun run --filter @avatar/radar-ui-app dev",
-    "radar-desktop:build": "cd apps/radar-desktop && go build -trimpath -ldflags=\"-s -w -H windowsgui\" -o bin/radar-desktop.exe .",
+    "radar-desktop:build": "cd apps/radar-desktop && GOOS=windows go build -trimpath -ldflags=\"-s -w -H windowsgui\" -o bin/radar-desktop.exe .",
     "radar-desktop:run": "cd apps/radar-desktop && go run .",
     "build:all": "bun run --filter @avatar/ui build && bun run --filter @avatar/admin-shell build && bun run --filter @avatar/radar-ui build && bun run --filter @avatar/radar-ui-app build && bun run --filter @avatar/web build && bun run radar:build && bun run radar-desktop:build",
     "test:all": "bun run test:ui && bun run test:db && bun run test:web && bun run radar:test && bun run --filter @avatar/radar-ui build",
