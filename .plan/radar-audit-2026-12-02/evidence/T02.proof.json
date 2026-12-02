@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0.0",
+  "task_urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W0/T02",
+  "code": "T02",
+  "parent_proof_hashes": [],
+  "commands": [
+    {
+      "cmd": "grep -q 'Duplicate of #29' product/radar/planning/GITHUB-ISSUE-INDEX.md",
+      "exit_code": 0,
+      "duration_ms": 181,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redacted_excerpt": "\n"
+    }
+  ],
+  "diff_files": [
+    ".plan/.brain/taskos.sqlite",
+    ".plan/.brain/taskos.sqlite-shm",
+    ".plan/.brain/taskos.sqlite-wal",
+    ".plan/radar-audit-2026-12-02/.leases.local.json",
+    ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md",
+    ".plan/radar-audit-2026-12-02/manifest.json",
+    ".plan/radar-audit-2026-12-02/specs/W0.md",
+    ".plan/radar-audit-2026-12-02/specs/W1.md",
+    ".plan/radar-audit-2026-12-02/specs/W2.md",
+    ".plan/radar-audit-2026-12-02/waves/W0.json",
+    ".plan/radar-audit-2026-12-02/waves/W1.json",
+    ".plan/radar-audit-2026-12-02/waves/W2.json",
+    "product/radar/planning/GITHUB-ISSUE-INDEX.md"
+  ],
+  "owner_files_verified": true,
+  "acceptance_criteria_state": [
+    {
+      "criterion": "AV-001 through AV-030 are mapped",
+      "satisfied": true
+    },
+    {
+      "criterion": "Open #29 is canonical over closed duplicate #28",
+      "satisfied": true
+    },
+    {
+      "criterion": "No GitHub write is represented as completed",
+      "satisfied": true
+    }
+  ],
+  "commit_sha": null,
+  "model_tier": "fast",
+  "agent_runtime": "cli",
+  "verified_at": "2026-12-02T07:13:05.345Z",
+  "envelope_sha256": "f3cef057a9a82795f0b7ba169808607001b6486a730d836b151328ae94e3bab2"
+}

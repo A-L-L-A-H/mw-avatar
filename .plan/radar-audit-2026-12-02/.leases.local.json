@@ -1,0 +1,14 @@
+{
+  "leases": [
+    {
+      "taskUrn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W0/T01",
+      "agentRuntime": "claude-fable-5-2",
+      "sessionId": "radar-audit-2026-12-02-main",
+      "modelTier": "fast",
+      "acquiredAt": "2026-12-02T06:58:57.408Z",
+      "expiresAt": "2026-12-02T07:23:20.000Z",
+      "renewedAt": "2026-12-02T07:08:20.422Z"
+    }
+  ],
+  "updatedAt": "2026-12-02T07:13:05.672Z"
+}

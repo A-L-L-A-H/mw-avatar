@@ -1,0 +1,176 @@
+{
+  "schema_version": "1.0.0",
+  "plan_id": "radar-audit-2026-12-02",
+  "wave_id": "W2",
+  "title": "Implementation roadmap and security gates",
+  "tasks": [
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W2/T11",
+      "code": "T11",
+      "kind": "task",
+      "title": "Make acyclic dependency graph",
+      "lifecycle": {
+        "status": "todo",
+        "delivery_stage": "local",
+        "model_tier": "standard",
+        "risk_tier": "R2",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/DEPENDENCY-GRAPH.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": [
+          "T01",
+          "T02",
+          "T08",
+          "T09",
+          "T10"
+        ]
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W2.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -q 'critical path' product/radar/planning/DEPENDENCY-GRAPH.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "Graph has no cycle",
+          "Critical path is stated",
+          "Parallel-safe workstreams are identified"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T11"
+      }
+    },
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W2/T12",
+      "code": "T12",
+      "kind": "task",
+      "title": "Draft implementation roadmap by milestone",
+      "lifecycle": {
+        "status": "todo",
+        "delivery_stage": "local",
+        "model_tier": "standard",
+        "risk_tier": "R2",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/IMPLEMENTATION-ROADMAP.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": [
+          "T04",
+          "T11"
+        ]
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W2.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -q 'M10' product/radar/planning/IMPLEMENTATION-ROADMAP.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "M0 through M10 are present",
+          "P0/P1/P2 priority labels are distinct",
+          "Final implementation is not authorized"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T12"
+      }
+    },
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W2/T13",
+      "code": "T13",
+      "kind": "task",
+      "title": "List owner decisions and gates",
+      "lifecycle": {
+        "status": "todo",
+        "delivery_stage": "local",
+        "model_tier": "fast",
+        "risk_tier": "R1",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/OPEN-OWNER-DECISIONS.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": [
+          "T04",
+          "T12"
+        ]
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W2.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -q 'OD-01' product/radar/planning/OPEN-OWNER-DECISIONS.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "D-022 pilot facts remain open",
+          "Owner decisions block compatibility claims",
+          "Human approval is required before implementation"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T13"
+      }
+    }
+  ]
+}

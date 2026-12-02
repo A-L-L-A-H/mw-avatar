@@ -1,0 +1,113 @@
+{
+  "schema_version": "1.0.0",
+  "plan_id": "radar-audit-2026-12-02",
+  "wave_id": "W0",
+  "title": "Evidence baseline",
+  "tasks": [
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W0/T01",
+      "code": "T01",
+      "kind": "task",
+      "title": "Verify audit baseline and branch",
+      "lifecycle": {
+        "status": "todo",
+        "delivery_stage": "local",
+        "model_tier": "fast",
+        "risk_tier": "R1",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/CURRENT-STATE-AUDIT.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": []
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W0.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "git diff --check -- product/radar/planning && git status --short",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "Baseline SHA is 09496ba4d6232e404281719dbe1c9a01c8c71062",
+          "Planning branch is planning/radar-audit-2026-12-02",
+          "No implementation file is modified"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T01"
+      }
+    },
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W0/T02",
+      "code": "T02",
+      "kind": "task",
+      "title": "Inventory GitHub backlog duplicates",
+      "lifecycle": {
+        "status": "done",
+        "delivery_stage": "verified_dev",
+        "model_tier": "fast",
+        "risk_tier": "R1",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/GITHUB-ISSUE-INDEX.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": []
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W0.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -q 'Duplicate of #29' product/radar/planning/GITHUB-ISSUE-INDEX.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "AV-001 through AV-030 are mapped",
+          "Open #29 is canonical over closed duplicate #28",
+          "No GitHub write is represented as completed"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T02",
+        "evidence_ref": ".plan/radar-audit-2026-12-02/evidence/T02.proof.json"
+      }
+    }
+  ]
+}

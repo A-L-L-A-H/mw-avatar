@@ -1,0 +1,445 @@
+{
+  "schema_version": "1.0.0",
+  "plan_id": "radar-audit-2026-12-02",
+  "wave_id": "W1",
+  "title": "Architecture and backlog synthesis",
+  "tasks": [
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W1/T03",
+      "code": "T03",
+      "kind": "task",
+      "title": "Document architecture recommendation",
+      "lifecycle": {
+        "status": "todo",
+        "delivery_stage": "local",
+        "model_tier": "standard",
+        "risk_tier": "R2",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/ARCHITECTURE-REVIEW.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": [
+          "T01"
+        ]
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W1.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -q 'D-006' product/radar/planning/ARCHITECTURE-REVIEW.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "D-006 Go modular monolith is preserved",
+          "No Rust rewrite is proposed",
+          "Current Go/TypeScript overlap is named"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T03"
+      }
+    },
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W1/T04",
+      "code": "T04",
+      "kind": "task",
+      "title": "Record proposed architecture decisions",
+      "lifecycle": {
+        "status": "todo",
+        "delivery_stage": "local",
+        "model_tier": "standard",
+        "risk_tier": "R2",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/ARCHITECTURE-DECISIONS-PROPOSAL.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": [
+          "T03"
+        ]
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W1.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -q 'PROPOSED' product/radar/planning/ARCHITECTURE-DECISIONS-PROPOSAL.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "Proposals are status PROPOSED",
+          "Each proposal has an owner decision gate",
+          "Accepted decisions are not overruled"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T04"
+      }
+    },
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W1/T05",
+      "code": "T05",
+      "kind": "task",
+      "title": "Map features to existing implementations",
+      "lifecycle": {
+        "status": "todo",
+        "delivery_stage": "local",
+        "model_tier": "standard",
+        "risk_tier": "R2",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/FEATURE-CAPABILITY-MATRIX.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": [
+          "T01",
+          "T03"
+        ]
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W1.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -q 'apps/web/app/api/radar/route.ts' product/radar/planning/FEATURE-CAPABILITY-MATRIX.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "P0/P1/P2 features are mapped to current state",
+          "Go and TypeScript owners are listed",
+          "Web bridge fallback is marked non-canonical"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T05"
+      }
+    },
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W1/T06",
+      "code": "T06",
+      "kind": "task",
+      "title": "Document source-level telemetry research",
+      "lifecycle": {
+        "status": "todo",
+        "delivery_stage": "local",
+        "model_tier": "deep",
+        "risk_tier": "R3",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/TELEMETRY-RESEARCH.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": [
+          "T01"
+        ]
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W1.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -q 'SOURCE-REPORTED' product/radar/planning/TELEMETRY-RESEARCH.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "Official source claims are separated from lab facts",
+          "Interface totals are not allocated to devices",
+          "DNS cache is not treated as per-client history"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T06"
+      }
+    },
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W1/T07",
+      "code": "T07",
+      "kind": "task",
+      "title": "Draft security gap analysis",
+      "lifecycle": {
+        "status": "todo",
+        "delivery_stage": "local",
+        "model_tier": "deep",
+        "risk_tier": "R3",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/SECURITY-GAP-ANALYSIS.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": [
+          "T01",
+          "T05"
+        ]
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W1.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -q 'P0' product/radar/planning/SECURITY-GAP-ANALYSIS.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "JSON persistence, PBKDF2, token storage and web bridge gaps are present",
+          "Read-only default violation is identified",
+          "Security gates are explicit"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T07"
+      }
+    },
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W1/T08",
+      "code": "T08",
+      "kind": "task",
+      "title": "Draft data migration plan",
+      "lifecycle": {
+        "status": "todo",
+        "delivery_stage": "local",
+        "model_tier": "standard",
+        "risk_tier": "R2",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/DATA-MIGRATION-PLAN.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": [
+          "T02",
+          "T07"
+        ]
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W1.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -q 'SQLite' product/radar/planning/DATA-MIGRATION-PLAN.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "Legacy JSON is preserved",
+          "SQLite migration and rollback are described",
+          "Key handling is outside DB backups"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T08"
+      }
+    },
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W1/T09",
+      "code": "T09",
+      "kind": "task",
+      "title": "Define API and UI ownership",
+      "lifecycle": {
+        "status": "todo",
+        "delivery_stage": "local",
+        "model_tier": "standard",
+        "risk_tier": "R2",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/API-AND-UI-OWNERSHIP.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": [
+          "T03",
+          "T05"
+        ]
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W1.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -q 'canonical' product/radar/planning/API-AND-UI-OWNERSHIP.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "Go daemon is named canonical local runtime",
+          "Next.js workbench is bounded to marketing/sandbox surface",
+          "Parity is required before workbench reuse"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T09"
+      }
+    },
+    {
+      "urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W1/T10",
+      "code": "T10",
+      "kind": "task",
+      "title": "Draft test and release strategy",
+      "lifecycle": {
+        "status": "todo",
+        "delivery_stage": "local",
+        "model_tier": "standard",
+        "risk_tier": "R2",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "product/radar/planning/TEST-AND-RELEASE-STRATEGY.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": [
+          "T06",
+          "T07"
+        ]
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/radar-audit-2026-12-02/specs/W1.md"
+        ],
+        "adr_files": [
+          ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -q 'go test -race' product/radar/planning/TEST-AND-RELEASE-STRATEGY.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "Exact-SHA CI is required",
+          "Lab evidence gates compatibility claims",
+          "Release blockers are listed"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T10"
+      }
+    }
+  ]
+}
