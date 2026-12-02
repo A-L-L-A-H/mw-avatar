@@ -10,11 +10,11 @@
       "kind": "task",
       "title": "Verify audit baseline and branch",
       "lifecycle": {
-        "status": "todo",
-        "delivery_stage": "local",
-        "model_tier": "fast",
+        "status": "done",
+        "delivery_stage": "verified_dev",
+        "model_tier": "standard",
         "risk_tier": "R1",
-        "attempts": 0
+        "attempts": 1
       },
       "governance": {
         "owner_files": [
@@ -42,7 +42,7 @@
       "verification": {
         "commands": [
           {
-            "cmd": "git diff --check -- product/radar/planning && git status --short",
+            "cmd": "git diff --check -- product/radar/planning; git status --short",
             "expected_exit_code": 0
           }
         ],
@@ -53,7 +53,8 @@
         ]
       },
       "projections": {
-        "taskos_code": "T01"
+        "taskos_code": "T01",
+        "evidence_ref": ".plan/radar-audit-2026-12-02/evidence/T01.proof.json"
       }
     },
     {

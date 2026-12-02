@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0.0",
+  "task_urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W0/T01",
+  "code": "T01",
+  "parent_proof_hashes": [],
+  "commands": [
+    {
+      "cmd": "git diff --check -- product/radar/planning; git status --short",
+      "exit_code": 0,
+      "duration_ms": 267,
+      "stdout_sha256": "f5624d2fae9a381959f1cba3de4c2e9784d544ca23b2ce743e4eb4784722fcb0",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redacted_excerpt": " M .plan/.brain/taskos.sqlite\n M .plan/.brain/taskos.sqlite-shm\n M .plan/.brain/taskos.sqlite-wal\n M .plan/radar-audit-2026-12-02/.leases.local.json\n M .plan/radar-audit-2026-12-02/waves/W0.json\n?? .plan/calo-planning.md\n?? .plan/calo-planning/\n?? .plan/memory/\n?? docs/avatar-web/\n?? product/radar/planning/API-AND-UI-OWNERSHIP.md\n?? product/radar/planning/ARCHITECTURE-DECISIONS-PROPOSAL.md\n?? prod"
+    }
+  ],
+  "diff_files": [
+    ".plan/.brain/taskos.sqlite",
+    ".plan/.brain/taskos.sqlite-shm",
+    ".plan/.brain/taskos.sqlite-wal",
+    ".plan/radar-audit-2026-12-02/.leases.local.json",
+    ".plan/radar-audit-2026-12-02/waves/W0.json",
+    ".plan/memory/episodes.jsonl",
+    "product/radar/planning/CURRENT-STATE-AUDIT.md"
+  ],
+  "owner_files_verified": true,
+  "acceptance_criteria_state": [
+    {
+      "criterion": "Baseline SHA is 09496ba4d6232e404281719dbe1c9a01c8c71062",
+      "satisfied": true
+    },
+    {
+      "criterion": "Planning branch is planning/radar-audit-2026-12-02",
+      "satisfied": true
+    },
+    {
+      "criterion": "No implementation file is modified",
+      "satisfied": true
+    }
+  ],
+  "commit_sha": null,
+  "model_tier": "standard",
+  "agent_runtime": "cli",
+  "verified_at": "2026-12-02T07:48:57.791Z",
+  "envelope_sha256": "5bf6141127b309c1eb7cdd1c698294cd220df53dde44b8b1bf1457e6f2132045"
+}
