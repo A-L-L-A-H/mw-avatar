@@ -399,8 +399,8 @@
       "kind": "task",
       "title": "Draft test and release strategy",
       "lifecycle": {
-        "status": "todo",
-        "delivery_stage": "local",
+        "status": "done",
+        "delivery_stage": "verified_dev",
         "model_tier": "standard",
         "risk_tier": "R2",
         "attempts": 0
@@ -445,7 +445,8 @@
         ]
       },
       "projections": {
-        "taskos_code": "T10"
+        "taskos_code": "T10",
+        "evidence_ref": ".plan/radar-audit-2026-12-02/evidence/T10.proof.json"
       }
     }
   ]
