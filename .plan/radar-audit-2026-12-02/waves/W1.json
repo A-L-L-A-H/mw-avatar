@@ -343,8 +343,8 @@
       "kind": "task",
       "title": "Define API and UI ownership",
       "lifecycle": {
-        "status": "todo",
-        "delivery_stage": "local",
+        "status": "done",
+        "delivery_stage": "verified_dev",
         "model_tier": "standard",
         "risk_tier": "R2",
         "attempts": 0
@@ -389,7 +389,8 @@
         ]
       },
       "projections": {
-        "taskos_code": "T09"
+        "taskos_code": "T09",
+        "evidence_ref": ".plan/radar-audit-2026-12-02/evidence/T09.proof.json"
       }
     },
     {
