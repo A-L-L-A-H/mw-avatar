@@ -65,8 +65,8 @@
       "kind": "task",
       "title": "Record proposed architecture decisions",
       "lifecycle": {
-        "status": "todo",
-        "delivery_stage": "local",
+        "status": "done",
+        "delivery_stage": "verified_dev",
         "model_tier": "standard",
         "risk_tier": "R2",
         "attempts": 0
@@ -110,7 +110,8 @@
         ]
       },
       "projections": {
-        "taskos_code": "T04"
+        "taskos_code": "T04",
+        "evidence_ref": ".plan/radar-audit-2026-12-02/evidence/T04.proof.json"
       }
     },
     {
