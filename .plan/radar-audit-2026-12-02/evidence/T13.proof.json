@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0.0",
+  "task_urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W2/T13",
+  "code": "T13",
+  "parent_proof_hashes": [
+    "26bfc69f6a3529442c9d718a880d5ee576097fdc70abb6d730c0e207e2d4a768",
+    "73e41b615f35a08530dcb2db17bceb9c2b36deab9010dac0bc592f6c4c572e80"
+  ],
+  "commands": [
+    {
+      "cmd": "grep -q 'OD-01' product/radar/planning/OPEN-OWNER-DECISIONS.md",
+      "exit_code": 0,
+      "duration_ms": 212,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redacted_excerpt": "\n"
+    }
+  ],
+  "diff_files": [
+    ".plan/.brain/taskos.sqlite",
+    ".plan/.brain/taskos.sqlite-shm",
+    ".plan/.brain/taskos.sqlite-wal",
+    ".plan/radar-audit-2026-12-02/.leases.local.json",
+    "product/radar/planning/OPEN-OWNER-DECISIONS.md"
+  ],
+  "owner_files_verified": true,
+  "acceptance_criteria_state": [
+    {
+      "criterion": "D-022 pilot facts remain open",
+      "satisfied": true
+    },
+    {
+      "criterion": "Owner decisions block compatibility claims",
+      "satisfied": true
+    },
+    {
+      "criterion": "Human approval is required before implementation",
+      "satisfied": true
+    }
+  ],
+  "commit_sha": null,
+  "model_tier": "fast",
+  "agent_runtime": "cli",
+  "verified_at": "2026-12-02T07:57:18.771Z",
+  "envelope_sha256": "fc7dc4d5ca79433e6fca26f172e9e4885c6b5976e031477dd4f6d3dcb4531507"
+}

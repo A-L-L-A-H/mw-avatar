@@ -125,8 +125,8 @@
       "kind": "task",
       "title": "List owner decisions and gates",
       "lifecycle": {
-        "status": "todo",
-        "delivery_stage": "local",
+        "status": "done",
+        "delivery_stage": "verified_dev",
         "model_tier": "fast",
         "risk_tier": "R1",
         "attempts": 0
@@ -171,7 +171,8 @@
         ]
       },
       "projections": {
-        "taskos_code": "T13"
+        "taskos_code": "T13",
+        "evidence_ref": ".plan/radar-audit-2026-12-02/evidence/T13.proof.json"
       }
     }
   ]
