@@ -26,6 +26,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Build RADAR embedded UI
+        run: bun run --filter @avatar/radar-ui-app build
       - uses: actions/setup-go@v5
         with:
           go-version: '1.23'

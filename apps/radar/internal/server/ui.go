@@ -12,8 +12,9 @@ import (
 var uiCSS string
 
 // reactUI holds the Vite React build output (index.html + hashed assets).
-// If the build output is absent (e.g. partial checkout), the server falls
-// back to the vanilla inline UI below.
+// A tracked placeholder keeps `go test` working on a clean checkout where the
+// generated dist directory is gitignored; handleUI falls back to the inline UI
+// when index.html is absent.
 //
 //go:embed all:dist
 var reactFS embed.FS

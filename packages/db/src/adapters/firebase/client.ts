@@ -17,7 +17,6 @@ import {
   getDocFromServer,
   type Firestore,
 } from 'firebase/firestore'
-import defaultFirebaseConfig from '../../../../../firebase-applet-config.json'
 import { FIRESTORE_COLLECTIONS } from './mappers'
 
 export interface FirebaseAdapterConfig extends FirebaseOptions {
@@ -52,7 +51,10 @@ export interface FirestoreErrorInfo {
 
 const BOOTSTRAPPED_OWNER_EMAIL = 'mohammedrezzafahlevi@gmail.com'
 
-let activeConfig: FirebaseAdapterConfig = defaultFirebaseConfig as FirebaseAdapterConfig
+// No default config. Callers must pass explicit Firebase config via
+// configureFirebaseAdapter(); this keeps local tests and CI independent of
+// private/ignored config files.
+let activeConfig: FirebaseAdapterConfig = {}
 let cachedApp: FirebaseApp | null = null
 let cachedDb: Firestore | null = null
 let cachedAuth: Auth | null = null
