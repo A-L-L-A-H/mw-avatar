@@ -17,8 +17,12 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
-# Build only the Next.js web app; Go binaries are built separately by CI.
-RUN bun run --filter @avatar/web build
+# Build workspace packages first (matching build:all sequence), then web app.
+RUN bun run --filter @avatar/ui build && \
+    bun run --filter @avatar/admin-shell build && \
+    bun run --filter @avatar/radar-ui build && \
+    bun run --filter @avatar/radar-ui-app build && \
+    bun run --filter @avatar/web build
 
 FROM oven/bun:1-alpine AS runner
 WORKDIR /app

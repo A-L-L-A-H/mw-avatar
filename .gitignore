@@ -28,6 +28,10 @@ node_modules
 /build
 /dist/
 **/dist/
+# Keep the embed placeholder; generated Radar UI assets remain ignored.
+!apps/radar/internal/server/dist/
+apps/radar/internal/server/dist/*
+!apps/radar/internal/server/dist/.gitkeep
 
 # local runtime logs and PIDs
 /run/
