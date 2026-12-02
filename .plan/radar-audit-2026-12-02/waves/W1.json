@@ -120,8 +120,8 @@
       "kind": "task",
       "title": "Map features to existing implementations",
       "lifecycle": {
-        "status": "todo",
-        "delivery_stage": "local",
+        "status": "done",
+        "delivery_stage": "verified_dev",
         "model_tier": "standard",
         "risk_tier": "R2",
         "attempts": 0
@@ -166,7 +166,8 @@
         ]
       },
       "projections": {
-        "taskos_code": "T05"
+        "taskos_code": "T05",
+        "evidence_ref": ".plan/radar-audit-2026-12-02/evidence/T05.proof.json"
       }
     },
     {
