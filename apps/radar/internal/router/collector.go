@@ -16,13 +16,13 @@ import (
 
 // RouterDiscoveryResult holds the complete discovered router information.
 type RouterDiscoveryResult struct {
-	Identity      *model.RouterOSIdentity     `json:"identity,omitempty"`
-	Interfaces    []model.RouterOSInterface   `json:"interfaces,omitempty"`
-	Capabilities  *model.RouterOSCapabilities `json:"capabilities,omitempty"`
-	Resources     *model.RouterOSResources    `json:"resources,omitempty"`
+	Identity        *model.RouterOSIdentity      `json:"identity,omitempty"`
+	Interfaces      []model.RouterOSInterface    `json:"interfaces,omitempty"`
+	Capabilities    *model.RouterOSCapabilities  `json:"capabilities,omitempty"`
+	Resources       *model.RouterOSResources     `json:"resources,omitempty"`
 	HotspotSessions []model.HotspotActiveSession `json:"hotspotSessions,omitempty"`
-	PPPSessions   []model.PPPActiveSession    `json:"pppSessions,omitempty"`
-	DiscoveredAt  time.Time                   `json:"discoveredAt"`
+	PPPSessions     []model.PPPActiveSession     `json:"pppSessions,omitempty"`
+	DiscoveredAt    time.Time                    `json:"discoveredAt"`
 	// Unavailable names the sections this run could not read, so missing data is visible
 	// instead of silently appearing as an empty result.
 	Unavailable []string `json:"unavailable,omitempty"`
@@ -30,13 +30,13 @@ type RouterDiscoveryResult struct {
 
 // ConnectivityResult reports the real outcome of testing reachability to a configured router.
 type ConnectivityResult struct {
-	OK          bool          `json:"ok"`
-	Reachable   bool          `json:"reachable"`
-	LatencyMs   int64         `json:"latencyMs"`
-	Message     string        `json:"message"`
-	CheckedAt   time.Time     `json:"checkedAt"`
-	EndpointURL string        `json:"endpointUrl"`
-	DevicesSeen int           `json:"devicesSeen,omitempty"`
+	OK          bool      `json:"ok"`
+	Reachable   bool      `json:"reachable"`
+	LatencyMs   int64     `json:"latencyMs"`
+	Message     string    `json:"message"`
+	CheckedAt   time.Time `json:"checkedAt"`
+	EndpointURL string    `json:"endpointUrl"`
+	DevicesSeen int       `json:"devicesSeen,omitempty"`
 	// Diagnostic fields are populated on failure to explain the cause and the next read-only step.
 	Stage    string `json:"stage,omitempty"`
 	Guidance string `json:"guidance,omitempty"`
@@ -101,6 +101,17 @@ func ValidateProfile(in model.RouterProfile) (model.RouterProfile, error) {
 	}
 	if out.PollIntervalSec < 10 || out.PollIntervalSec > 3600 {
 		return out, errors.New("pollIntervalSec must be between 10 and 3600 seconds")
+	}
+	if out.NetFlowPort < 0 || out.NetFlowPort > 65535 {
+		return out, errors.New("netflowPort must be between 0 and 65535")
+	}
+	for _, cidr := range out.NetFlowAllowedCIDRs {
+		if _, _, err := net.ParseCIDR(strings.TrimSpace(cidr)); err != nil {
+			return out, fmt.Errorf("invalid netflowAllowedCIDRs entry %q: %w", cidr, err)
+		}
+	}
+	if out.NetFlowRetentionDays < 0 || out.NetFlowRetentionDays > 3650 {
+		return out, errors.New("netflowRetentionDays must be between 0 and 3650")
 	}
 	if out.ID == "" {
 		slug := strings.Map(func(r rune) rune {
@@ -264,19 +275,19 @@ func (c *MikroTikCollector) CollectIdentities(ctx context.Context) ([]model.Netw
 				continue
 			}
 			ni := model.NetworkIdentity{
-				ID:           "ni-" + c.profile.ID + "-" + strings.ReplaceAll(mac, ":", ""),
-				MACAddress:   mac,
-				IPAddress:    hs.Address,
+				ID:         "ni-" + c.profile.ID + "-" + strings.ReplaceAll(mac, ":", ""),
+				MACAddress: mac,
+				IPAddress:  hs.Address,
 				// The HotSpot login name is a network authentication label, not a hostname
 				// and not a person; keep it in Username only.
-				Username:     hs.Username,
-				SourceType:   "hotspot",
-				RouterID:     c.profile.ID,
-				FirstSeen:    now,
-				LastSeen:     now,
-				IsActive:     true,
-				CreatedAt:    now,
-				UpdatedAt:    now,
+				Username:   hs.Username,
+				SourceType: "hotspot",
+				RouterID:   c.profile.ID,
+				FirstSeen:  now,
+				LastSeen:   now,
+				IsActive:   true,
+				CreatedAt:  now,
+				UpdatedAt:  now,
 			}
 			identities = append(identities, ni)
 
@@ -284,22 +295,22 @@ func (c *MikroTikCollector) CollectIdentities(ctx context.Context) ([]model.Netw
 			uptimeSec := mikrotik.ParseUptime(hs.Uptime)
 			idleSec := mikrotik.ParseUptime(hs.IdleTime)
 			session := model.DeviceSession{
-				ID:                 "ds-" + c.profile.ID + "-hotspot-" + hs.ID,
-				NetworkIdentityID:  ni.ID,
-				SessionType:        "hotspot",
-				SessionID:          hs.ID,
-				Username:           hs.Username,
-				IPAddress:          hs.Address,
-				RxBytes:            hs.BytesIn,
-				TxBytes:            hs.BytesOut,
-				RxPackets:          hs.PacketsIn,
-				TxPackets:          hs.PacketsOut,
-				UptimeSeconds:      uptimeSec,
-				IdleTimeSeconds:    idleSec,
-				StartedAt:          now.Add(-time.Duration(uptimeSec) * time.Second),
-				IsActive:           true,
-				DiscoveredAt:       now,
-				CreatedAt:          now,
+				ID:                "ds-" + c.profile.ID + "-hotspot-" + hs.ID,
+				NetworkIdentityID: ni.ID,
+				SessionType:       "hotspot",
+				SessionID:         hs.ID,
+				Username:          hs.Username,
+				IPAddress:         hs.Address,
+				RxBytes:           hs.BytesIn,
+				TxBytes:           hs.BytesOut,
+				RxPackets:         hs.PacketsIn,
+				TxPackets:         hs.PacketsOut,
+				UptimeSeconds:     uptimeSec,
+				IdleTimeSeconds:   idleSec,
+				StartedAt:         now.Add(-time.Duration(uptimeSec) * time.Second),
+				IsActive:          true,
+				DiscoveredAt:      now,
+				CreatedAt:         now,
 			}
 			sessions = append(sessions, session)
 		}
@@ -318,40 +329,40 @@ func (c *MikroTikCollector) CollectIdentities(ctx context.Context) ([]model.Netw
 				mac = "ppp-" + ps.ID
 			}
 			ni := model.NetworkIdentity{
-				ID:           "ni-" + c.profile.ID + "-" + strings.ReplaceAll(mac, ":", ""),
-				MACAddress:   mac,
-				IPAddress:    ps.Address,
-				Hostname:     ps.Name,
-				Username:     ps.Name,
-				SourceType:   "ppp",
-				RouterID:     c.profile.ID,
-				FirstSeen:    now,
-				LastSeen:     now,
-				IsActive:     true,
-				CreatedAt:    now,
-				UpdatedAt:    now,
+				ID:         "ni-" + c.profile.ID + "-" + strings.ReplaceAll(mac, ":", ""),
+				MACAddress: mac,
+				IPAddress:  ps.Address,
+				Hostname:   ps.Name,
+				Username:   ps.Name,
+				SourceType: "ppp",
+				RouterID:   c.profile.ID,
+				FirstSeen:  now,
+				LastSeen:   now,
+				IsActive:   true,
+				CreatedAt:  now,
+				UpdatedAt:  now,
 			}
 			identities = append(identities, ni)
 
 			uptimeSec := mikrotik.ParseUptime(ps.Uptime)
 			session := model.DeviceSession{
-				ID:                 "ds-" + c.profile.ID + "-ppp-" + ps.ID,
-				NetworkIdentityID:  ni.ID,
-				SessionType:        strings.ToLower(ps.Service),
-				SessionID:          ps.ID,
-				Username:           ps.Name,
-				CallerID:           ps.CallerID,
-				IPAddress:          ps.Address,
-				Encoding:           ps.Encoding,
-				RxBytes:            ps.BytesIn,
-				TxBytes:            ps.BytesOut,
-				RxPackets:          ps.PacketsIn,
-				TxPackets:          ps.PacketsOut,
-				UptimeSeconds:      uptimeSec,
-				StartedAt:          now.Add(-time.Duration(uptimeSec) * time.Second),
-				IsActive:           true,
-				DiscoveredAt:       now,
-				CreatedAt:          now,
+				ID:                "ds-" + c.profile.ID + "-ppp-" + ps.ID,
+				NetworkIdentityID: ni.ID,
+				SessionType:       strings.ToLower(ps.Service),
+				SessionID:         ps.ID,
+				Username:          ps.Name,
+				CallerID:          ps.CallerID,
+				IPAddress:         ps.Address,
+				Encoding:          ps.Encoding,
+				RxBytes:           ps.BytesIn,
+				TxBytes:           ps.BytesOut,
+				RxPackets:         ps.PacketsIn,
+				TxPackets:         ps.PacketsOut,
+				UptimeSeconds:     uptimeSec,
+				StartedAt:         now.Add(-time.Duration(uptimeSec) * time.Second),
+				IsActive:          true,
+				DiscoveredAt:      now,
+				CreatedAt:         now,
 			}
 			sessions = append(sessions, session)
 		}

@@ -134,21 +134,28 @@ type SuperuserRecord struct {
 
 // RouterProfile describes a persisted router collector target (MikroTik-first, extensible).
 type RouterProfile struct {
-	ID               string    `json:"id"`
-	Name             string    `json:"name"`
-	Vendor           string    `json:"vendor"`   // "mikrotik" (primary), extensible
-	Host             string    `json:"host"`
-	Protocol         string    `json:"protocol"` // "http" or "https"
-	Port             int       `json:"port"`
-	Username         string    `json:"username,omitempty"`
-	PasswordEnvVar   string    `json:"passwordEnvVar,omitempty"` // Env var name; never persist raw passwords
-	EncryptedPassword string   `json:"encryptedPassword,omitempty"` // Ciphertext at rest; never accepted from clients or returned by the API
-	PollIntervalSec  int       `json:"pollIntervalSec"`
-	Location         string    `json:"location,omitempty"`
-	Enabled          bool      `json:"enabled"`
-	LastCheckedAt    time.Time `json:"lastCheckedAt,omitempty"`
-	LastCheckOK      bool      `json:"lastCheckOk"`
-	LastCheckNote    string    `json:"lastCheckNote,omitempty"`
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	Vendor            string `json:"vendor"` // "mikrotik" (primary), extensible
+	Host              string `json:"host"`
+	Protocol          string `json:"protocol"` // "http" or "https"
+	Port              int    `json:"port"`
+	Username          string `json:"username,omitempty"`
+	PasswordEnvVar    string `json:"passwordEnvVar,omitempty"`    // Env var name; never persist raw passwords
+	EncryptedPassword string `json:"encryptedPassword,omitempty"` // Ciphertext at rest; never accepted from clients or returned by the API
+	PollIntervalSec   int    `json:"pollIntervalSec"`
+	Location          string `json:"location,omitempty"`
+	Enabled           bool   `json:"enabled"`
+
+	// NetFlow/IPFIX exporter receiver settings (AV-023). NetFlowPort == 0 disables the UDP
+	// listener for this router. NetFlowAllowedCIDRs is an allowlist of exporter sources.
+	NetFlowPort          int      `json:"netflowPort,omitempty"`
+	NetFlowAllowedCIDRs  []string `json:"netflowAllowedCidrs,omitempty"`
+	NetFlowRetentionDays int      `json:"netflowRetentionDays,omitempty"`
+
+	LastCheckedAt time.Time `json:"lastCheckedAt,omitempty"`
+	LastCheckOK   bool      `json:"lastCheckOk"`
+	LastCheckNote string    `json:"lastCheckNote,omitempty"`
 
 	// RuntimePassword holds a decrypted password for internal use only.
 	// It is never serialized to JSON or persisted to disk.
@@ -168,114 +175,115 @@ type EnvMonitorConfig struct {
 // StateSnapshot is persisted to disk in offline-first JSON format.
 // New fields use omitempty to remain 100% backward compatible with v0.1.0 snapshots.
 type StateSnapshot struct {
-	Version            string            `json:"version"`
-	SavedAt            time.Time         `json:"savedAt"`
-	SeededDemo         bool              `json:"seededDemo,omitempty"`
-	Setup              *SetupState       `json:"setup,omitempty"`
-	Superuser          *SuperuserRecord  `json:"superuser,omitempty"`
-	Routers            []RouterProfile   `json:"routers,omitempty"`
-	EnvMonitoring      *EnvMonitorConfig `json:"envMonitoring,omitempty"`
-	Devices            []Device          `json:"devices"`
-	Observations       []Observation     `json:"observations"`
-	Users              []*User           `json:"users,omitempty"`
-	NetworkIdentities  []NetworkIdentity `json:"networkIdentities,omitempty"`
-	DeviceSessions     []DeviceSession   `json:"deviceSessions,omitempty"`
-	TrafficBuckets     []TrafficBucket   `json:"trafficBuckets,omitempty"`
+	Version           string            `json:"version"`
+	SavedAt           time.Time         `json:"savedAt"`
+	SeededDemo        bool              `json:"seededDemo,omitempty"`
+	Setup             *SetupState       `json:"setup,omitempty"`
+	Superuser         *SuperuserRecord  `json:"superuser,omitempty"`
+	Routers           []RouterProfile   `json:"routers,omitempty"`
+	EnvMonitoring     *EnvMonitorConfig `json:"envMonitoring,omitempty"`
+	Devices           []Device          `json:"devices"`
+	Observations      []Observation     `json:"observations"`
+	Users             []*User           `json:"users,omitempty"`
+	NetworkIdentities []NetworkIdentity `json:"networkIdentities,omitempty"`
+	DeviceSessions    []DeviceSession   `json:"deviceSessions,omitempty"`
+	TrafficBuckets    []TrafficBucket   `json:"trafficBuckets,omitempty"`
+	FlowRecords       []FlowRecord      `json:"flowRecords,omitempty"`
 }
 
 // AuditLogEntry represents an audit log entry for privileged actions.
 type AuditLogEntry struct {
-	ID           string    `json:"id"`
-	Timestamp    time.Time `json:"timestamp"`
-	ActorUsername string   `json:"actorUsername"`
-	Action       string    `json:"action"`
-	TargetType   string    `json:"targetType"`
-	TargetID     string    `json:"targetId,omitempty"`
-	Details      string    `json:"details,omitempty"`
-	IPAddress    string    `json:"ipAddress,omitempty"`
-	UserAgent    string    `json:"userAgent,omitempty"`
+	ID            string    `json:"id"`
+	Timestamp     time.Time `json:"timestamp"`
+	ActorUsername string    `json:"actorUsername"`
+	Action        string    `json:"action"`
+	TargetType    string    `json:"targetType"`
+	TargetID      string    `json:"targetId,omitempty"`
+	Details       string    `json:"details,omitempty"`
+	IPAddress     string    `json:"ipAddress,omitempty"`
+	UserAgent     string    `json:"userAgent,omitempty"`
 }
 
 // RouterOSIdentity holds discovered router identity and version information.
 type RouterOSIdentity struct {
-	Model             string    `json:"model"`
-	BoardName         string    `json:"boardName"`
-	Architecture      string    `json:"architecture"`
-	Version           string    `json:"version"`
-	BuildTime         string    `json:"buildTime"`
-	FactoryFirmware   string    `json:"factoryFirmware"`
-	FreeMemory        int64     `json:"freeMemory"`
-	TotalMemory       int64     `json:"totalMemory"`
-	FreeHDDSpace      int64     `json:"freeHddSpace"`
-	TotalHDDSpace     int64     `json:"totalHddSpace"`
-	CPUCount          int       `json:"cpuCount"`
-	CPUFrequency      int       `json:"cpuFrequency"`
-	CPULoad           int       `json:"cpuLoad"`
-	Uptime            string    `json:"uptime"`
-	DiscoveredAt      time.Time `json:"discoveredAt"`
+	Model           string    `json:"model"`
+	BoardName       string    `json:"boardName"`
+	Architecture    string    `json:"architecture"`
+	Version         string    `json:"version"`
+	BuildTime       string    `json:"buildTime"`
+	FactoryFirmware string    `json:"factoryFirmware"`
+	FreeMemory      int64     `json:"freeMemory"`
+	TotalMemory     int64     `json:"totalMemory"`
+	FreeHDDSpace    int64     `json:"freeHddSpace"`
+	TotalHDDSpace   int64     `json:"totalHddSpace"`
+	CPUCount        int       `json:"cpuCount"`
+	CPUFrequency    int       `json:"cpuFrequency"`
+	CPULoad         int       `json:"cpuLoad"`
+	Uptime          string    `json:"uptime"`
+	DiscoveredAt    time.Time `json:"discoveredAt"`
 }
 
 // RouterOSInterface represents a network interface discovered on the router.
 type RouterOSInterface struct {
-	Name           string  `json:"name"`
-	Type           string  `json:"type"`        // ether, bridge, wlan, vlan, pppoe, pptp, l2tp, sstp, ovpn, etc.
-	MTU            int     `json:"mtu"`
-	MACAddress     string  `json:"macAddress"`
-	Running        bool    `json:"running"`
-	Disabled       bool    `json:"disabled"`
-	Slave          bool    `json:"slave"`
-	MasterName     string  `json:"masterName,omitempty"`
-	RxBytes        int64   `json:"rxBytes"`
-	TxBytes        int64   `json:"txBytes"`
-	RxPackets      int64   `json:"rxPackets"`
-	TxPackets      int64   `json:"txPackets"`
-	RxDrops        int64   `json:"rxDrops"`
-	TxDrops        int64   `json:"txDrops"`
-	RxErrors       int64   `json:"rxErrors"`
-	TxErrors       int64   `json:"txErrors"`
-	LastLinkUp     string  `json:"lastLinkUp,omitempty"`
-	LastLinkDown   string  `json:"lastLinkDown,omitempty"`
-	Comment        string  `json:"comment,omitempty"`
+	Name         string `json:"name"`
+	Type         string `json:"type"` // ether, bridge, wlan, vlan, pppoe, pptp, l2tp, sstp, ovpn, etc.
+	MTU          int    `json:"mtu"`
+	MACAddress   string `json:"macAddress"`
+	Running      bool   `json:"running"`
+	Disabled     bool   `json:"disabled"`
+	Slave        bool   `json:"slave"`
+	MasterName   string `json:"masterName,omitempty"`
+	RxBytes      int64  `json:"rxBytes"`
+	TxBytes      int64  `json:"txBytes"`
+	RxPackets    int64  `json:"rxPackets"`
+	TxPackets    int64  `json:"txPackets"`
+	RxDrops      int64  `json:"rxDrops"`
+	TxDrops      int64  `json:"txDrops"`
+	RxErrors     int64  `json:"rxErrors"`
+	TxErrors     int64  `json:"txErrors"`
+	LastLinkUp   string `json:"lastLinkUp,omitempty"`
+	LastLinkDown string `json:"lastLinkDown,omitempty"`
+	Comment      string `json:"comment,omitempty"`
 }
 
 // RouterOSCapabilities represents discovered capabilities and supported features.
 type RouterOSCapabilities struct {
-	SupportsREST       bool     `json:"supportsRest"`
-	SupportsAPI        bool     `json:"supportsApi"`
-	SupportsAPISSL     bool     `json:"supportsApiSsl"`
-	SupportsHotspot    bool     `json:"supportsHotspot"`
-	SupportsPPP        bool     `json:"supportsPpp"`
-	SupportsPPPoE      bool     `json:"supportsPppoe"`
-	SupportsRADIUS     bool     `json:"supportsRadius"`
-	SupportsTrafficFlow bool    `json:"supportsTrafficFlow"`
-	SupportsNetFlow    bool     `json:"supportsNetflow"`
-	SupportsIPFIX      bool     `json:"supportsIpfix"`
-	SupportsDNS        bool     `json:"supportsDns"`
-	SupportsDHCP       bool     `json:"supportsDhcp"`
-	SupportsWireGuard  bool     `json:"supportsWireguard"`
-	SupportsOpenVPN    bool     `json:"supportsOpenvpn"`
-	SupportsSSTP       bool     `json:"supportsSstp"`
-	SupportsL2TP       bool     `json:"supportsL2tp"`
-	SupportsPPTP       bool     `json:"supportsPptp"`
-	SupportsIPSec      bool     `json:"supportsIpsec"`
-	SupportedPackages  []string `json:"supportedPackages"`
-	RESTEndpoints      []string `json:"restEndpoints"`
-	DiscoveredAt       time.Time `json:"discoveredAt"`
+	SupportsREST        bool      `json:"supportsRest"`
+	SupportsAPI         bool      `json:"supportsApi"`
+	SupportsAPISSL      bool      `json:"supportsApiSsl"`
+	SupportsHotspot     bool      `json:"supportsHotspot"`
+	SupportsPPP         bool      `json:"supportsPpp"`
+	SupportsPPPoE       bool      `json:"supportsPppoe"`
+	SupportsRADIUS      bool      `json:"supportsRadius"`
+	SupportsTrafficFlow bool      `json:"supportsTrafficFlow"`
+	SupportsNetFlow     bool      `json:"supportsNetflow"`
+	SupportsIPFIX       bool      `json:"supportsIpfix"`
+	SupportsDNS         bool      `json:"supportsDns"`
+	SupportsDHCP        bool      `json:"supportsDhcp"`
+	SupportsWireGuard   bool      `json:"supportsWireguard"`
+	SupportsOpenVPN     bool      `json:"supportsOpenvpn"`
+	SupportsSSTP        bool      `json:"supportsSstp"`
+	SupportsL2TP        bool      `json:"supportsL2tp"`
+	SupportsPPTP        bool      `json:"supportsPptp"`
+	SupportsIPSec       bool      `json:"supportsIpsec"`
+	SupportedPackages   []string  `json:"supportedPackages"`
+	RESTEndpoints       []string  `json:"restEndpoints"`
+	DiscoveredAt        time.Time `json:"discoveredAt"`
 }
 
 // RouterOSResources represents current router resource utilization.
 type RouterOSResources struct {
-	CPUUsage      int     `json:"cpuUsage"`      // percentage
-	MemoryUsage   int     `json:"memoryUsage"`   // percentage
-	DiskUsage     int     `json:"diskUsage"`     // percentage
-	TotalMemory   int64   `json:"totalMemory"`   // bytes
-	FreeMemory    int64   `json:"freeMemory"`    // bytes
-	TotalDisk     int64   `json:"totalDisk"`     // bytes
-	FreeDisk      int64   `json:"freeDisk"`      // bytes
-	UptimeSeconds int64   `json:"uptimeSeconds"`
-	Load1Min      float64 `json:"load1Min"`
-	Load5Min      float64 `json:"load5Min"`
-	Load15Min     float64 `json:"load15Min"`
+	CPUUsage      int       `json:"cpuUsage"`    // percentage
+	MemoryUsage   int       `json:"memoryUsage"` // percentage
+	DiskUsage     int       `json:"diskUsage"`   // percentage
+	TotalMemory   int64     `json:"totalMemory"` // bytes
+	FreeMemory    int64     `json:"freeMemory"`  // bytes
+	TotalDisk     int64     `json:"totalDisk"`   // bytes
+	FreeDisk      int64     `json:"freeDisk"`    // bytes
+	UptimeSeconds int64     `json:"uptimeSeconds"`
+	Load1Min      float64   `json:"load1Min"`
+	Load5Min      float64   `json:"load5Min"`
+	Load15Min     float64   `json:"load15Min"`
 	DiscoveredAt  time.Time `json:"discoveredAt"`
 }
 
@@ -299,7 +307,7 @@ type HotspotActiveSession struct {
 type PPPActiveSession struct {
 	ID           string    `json:"id"`
 	Name         string    `json:"name"`
-	Service      string    `json:"service"`     // pppoe, pptp, l2tp, sstp, ovpn
+	Service      string    `json:"service"` // pppoe, pptp, l2tp, sstp, ovpn
 	CallerID     string    `json:"callerId"`
 	Address      string    `json:"address"`
 	Uptime       string    `json:"uptime"`
@@ -313,70 +321,97 @@ type PPPActiveSession struct {
 
 // RouterSnapshot combines all discovered router information.
 type RouterSnapshot struct {
-	RouterID        string                `json:"routerId"`
-	Identity        *RouterOSIdentity     `json:"identity,omitempty"`
-	Interfaces      []RouterOSInterface   `json:"interfaces,omitempty"`
-	Capabilities    *RouterOSCapabilities `json:"capabilities,omitempty"`
-	Resources       *RouterOSResources    `json:"resources,omitempty"`
+	RouterID        string                 `json:"routerId"`
+	Identity        *RouterOSIdentity      `json:"identity,omitempty"`
+	Interfaces      []RouterOSInterface    `json:"interfaces,omitempty"`
+	Capabilities    *RouterOSCapabilities  `json:"capabilities,omitempty"`
+	Resources       *RouterOSResources     `json:"resources,omitempty"`
 	HotspotSessions []HotspotActiveSession `json:"hotspotSessions,omitempty"`
-	PPPSessions     []PPPActiveSession    `json:"pppSessions,omitempty"`
-	DiscoveredAt    time.Time             `json:"discoveredAt"`
+	PPPSessions     []PPPActiveSession     `json:"pppSessions,omitempty"`
+	DiscoveredAt    time.Time              `json:"discoveredAt"`
 }
 
 // NetworkIdentity represents a network identity discovered via DHCP, HotSpot, or PPP.
 type NetworkIdentity struct {
-	ID           string    `json:"id"`
-	MACAddress   string    `json:"macAddress"`
-	IPAddress    string    `json:"ipAddress,omitempty"`
-	Hostname     string    `json:"hostname,omitempty"`
-	Username     string    `json:"username,omitempty"`
-	SourceType   string    `json:"sourceType"` // "dhcp", "hotspot", "ppp", "manual"
-	RouterID     string    `json:"routerId"`
-	FirstSeen    time.Time `json:"firstSeen"`
-	LastSeen     time.Time `json:"lastSeen"`
-	IsActive     bool      `json:"isActive"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	ID         string    `json:"id"`
+	MACAddress string    `json:"macAddress"`
+	IPAddress  string    `json:"ipAddress,omitempty"`
+	Hostname   string    `json:"hostname,omitempty"`
+	Username   string    `json:"username,omitempty"`
+	SourceType string    `json:"sourceType"` // "dhcp", "hotspot", "ppp", "manual"
+	RouterID   string    `json:"routerId"`
+	FirstSeen  time.Time `json:"firstSeen"`
+	LastSeen   time.Time `json:"lastSeen"`
+	IsActive   bool      `json:"isActive"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 // DeviceSession represents an active or historical device session (HotSpot, PPPoE, etc.).
 type DeviceSession struct {
-	ID                 string     `json:"id"`
-	NetworkIdentityID  string     `json:"networkIdentityId"`
-	SessionType        string     `json:"sessionType"`         // "hotspot", "pppoe", "pptp", "l2tp", "sstp", "ovpn"
-	SessionID          string     `json:"sessionId,omitempty"` // router's internal session ID
-	Username           string     `json:"username,omitempty"`
-	CallerID           string     `json:"callerId,omitempty"`
-	IPAddress          string     `json:"ipAddress,omitempty"`
-	Encoding           string     `json:"encoding,omitempty"`
-	RxBytes            int64      `json:"rxBytes"`
-	TxBytes            int64      `json:"txBytes"`
-	RxPackets          int64      `json:"rxPackets"`
-	TxPackets          int64      `json:"txPackets"`
-	UptimeSeconds      int64      `json:"uptimeSeconds,omitempty"`
-	IdleTimeSeconds    int64      `json:"idleTimeSeconds,omitempty"`
-	StartedAt          time.Time  `json:"startedAt"`
-	EndedAt            *time.Time `json:"endedAt,omitempty"`
-	IsActive           bool       `json:"isActive"`
-	DiscoveredAt       time.Time  `json:"discoveredAt"`
-	CreatedAt          time.Time  `json:"createdAt"`
+	ID                string     `json:"id"`
+	NetworkIdentityID string     `json:"networkIdentityId"`
+	SessionType       string     `json:"sessionType"`         // "hotspot", "pppoe", "pptp", "l2tp", "sstp", "ovpn"
+	SessionID         string     `json:"sessionId,omitempty"` // router's internal session ID
+	Username          string     `json:"username,omitempty"`
+	CallerID          string     `json:"callerId,omitempty"`
+	IPAddress         string     `json:"ipAddress,omitempty"`
+	Encoding          string     `json:"encoding,omitempty"`
+	RxBytes           int64      `json:"rxBytes"`
+	TxBytes           int64      `json:"txBytes"`
+	RxPackets         int64      `json:"rxPackets"`
+	TxPackets         int64      `json:"txPackets"`
+	UptimeSeconds     int64      `json:"uptimeSeconds,omitempty"`
+	IdleTimeSeconds   int64      `json:"idleTimeSeconds,omitempty"`
+	StartedAt         time.Time  `json:"startedAt"`
+	EndedAt           *time.Time `json:"endedAt,omitempty"`
+	IsActive          bool       `json:"isActive"`
+	DiscoveredAt      time.Time  `json:"discoveredAt"`
+	CreatedAt         time.Time  `json:"createdAt"`
 }
 
 // TrafficBucket represents aggregated traffic data for a time bucket.
 type TrafficBucket struct {
+	ID             string    `json:"id"`
+	RouterID       string    `json:"routerId"`
+	BucketType     string    `json:"bucketType"` // "hourly", "daily"
+	BucketStart    time.Time `json:"bucketStart"`
+	BucketEnd      time.Time `json:"bucketEnd"`
+	RxBytes        int64     `json:"rxBytes"`
+	TxBytes        int64     `json:"txBytes"`
+	TotalBytes     int64     `json:"totalBytes"`
+	PacketCount    int64     `json:"packetCount"`
+	UniqueDevices  int       `json:"uniqueDevices"`
+	UniqueSessions int       `json:"uniqueSessions"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
+}
+
+// FlowRecord represents a NetFlow v5/v9 or IPFIX flow record.
+// Only store what the exporter template provides; keep it minimal and schema-flexible.
+type FlowRecord struct {
 	ID              string    `json:"id"`
 	RouterID        string    `json:"routerId"`
-	BucketType      string    `json:"bucketType"`      // "hourly", "daily"
-	BucketStart     time.Time `json:"bucketStart"`
-	BucketEnd       time.Time `json:"bucketEnd"`
-	RxBytes         int64     `json:"rxBytes"`
-	TxBytes         int64     `json:"txBytes"`
-	TotalBytes      int64     `json:"totalBytes"`
-	PacketCount     int64     `json:"packetCount"`
-	UniqueDevices   int       `json:"uniqueDevices"`
-	UniqueSessions  int       `json:"uniqueSessions"`
+	ExporterID      string    `json:"exporterId"`
+	TemplateID      int       `json:"templateId"`
+	FlowStart       time.Time `json:"flowStart"`
+	FlowEnd         time.Time `json:"flowEnd"`
+	SrcIP           string    `json:"srcIp"`
+	DstIP           string    `json:"dstIp"`
+	SrcPort         int       `json:"srcPort"`
+	DstPort         int       `json:"dstPort"`
+	Protocol        int       `json:"protocol"`
+	TCPFlags        int       `json:"tcpFlags"`
+	BytesIn         int64     `json:"bytesIn"`
+	BytesOut        int64     `json:"bytesOut"`
+	PacketsIn       int64     `json:"packetsIn"`
+	PacketsOut      int64     `json:"packetsOut"`
+	InputIface      int       `json:"inputIface"`
+	OutputIface     int       `json:"outputIface"`
+	IsSampled       bool      `json:"isSampled"`
+	SamplingRate    int       `json:"samplingRate"`
+	ObservationTime time.Time `json:"observationTime"`
 	CreatedAt       time.Time `json:"createdAt"`
-	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
 // BackupMetadata represents a backup record.
@@ -391,4 +426,16 @@ type BackupMetadata struct {
 	UserCount        int       `json:"userCount"`
 	CreatedAt        time.Time `json:"createdAt"`
 	Description      string    `json:"description,omitempty"`
+}
+
+// FlowTemplate represents a NetFlow v9/IPFIX template definition.
+type FlowTemplate struct {
+	ID         string    `json:"id"`
+	RouterID   string    `json:"routerId"`
+	ExporterID string    `json:"exporterId"`
+	TemplateID uint16    `json:"templateId"`
+	FieldCount uint16    `json:"fieldCount"`
+	Fields     string    `json:"fields"` // JSON array of field types
+	ObservedAt time.Time `json:"observedAt"`
+	CreatedAt  time.Time `json:"createdAt"`
 }

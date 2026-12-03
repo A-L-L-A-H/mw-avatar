@@ -128,8 +128,8 @@ Status: Windows packaging implemented with a single supported build path, `bun r
 
 ## After MVP / expansion
 
-Status of this section: **deferred by design, not started.** These items are sequenced after the MVP baseline and must not be reported as delivered. Each needs an evidence-backed trigger before implementation:
-- AV-023: requires exporter configuration and time-series scale testing; Traffic Flow is explicitly a later telemetry source (D-018).
+Status of this section: user-directed expansion (m02150 "oke next go .. laukan sampai selesai"). AV-023 implementation is in progress; AV-024..AV-030 remain not started until their code, tests and evidence are produced. The prior deferral rationale is retained here as the trigger for each item:
+- AV-023: NetFlow v5/v9/IPFIX parser and store implemented; exporter configuration/retention and live-exporter validation still required. Traffic Flow remains a later telemetry source (D-018).
 - AV-024: requires authorized syslog sources, minimization and retention policy; depends on AV-023 sequencing.
 - AV-025: classification rules already exist for baseline domains, but configurable sources/versioning/expiry are not implemented.
 - AV-026: VPS systemd installer and HTTPS reverse-proxy guidance are not written.

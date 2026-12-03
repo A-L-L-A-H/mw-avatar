@@ -922,10 +922,10 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			Username string      `json:"username"`
-			Email    string      `json:"email"`
-			Password string      `json:"password"`
-			Role     model.Role  `json:"role"`
+			Username string     `json:"username"`
+			Email    string     `json:"email"`
+			Password string     `json:"password"`
+			Role     model.Role `json:"role"`
 		}
 		if err := decodeJSON(w, r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -1063,6 +1063,12 @@ func (h *Handler) handleRouterSubresource(w http.ResponseWriter, r *http.Request
 		h.handleRouterSessions(w, r, routerID)
 	case "traffic":
 		h.handleRouterTraffic(w, r, routerID)
+	case "flows":
+		if r.URL.Query().Has("from") || r.URL.Query().Has("to") {
+			h.handleRouterFlowsByTime(w, r, routerID)
+		} else {
+			h.handleRouterFlows(w, r, routerID)
+		}
 	default:
 		writeError(w, http.StatusNotFound, "unknown router resource: "+resource)
 	}
@@ -1156,6 +1162,68 @@ func (h *Handler) handleRouterTraffic(w http.ResponseWriter, r *http.Request, ro
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"trafficBuckets": buckets})
+}
+
+// handleRouterFlows handles NetFlow/IPFIX flow record queries for a router
+func (h *Handler) handleRouterFlows(w http.ResponseWriter, r *http.Request, routerID string) {
+	exporterID := r.URL.Query().Get("exporter")
+	limit := 100
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if parsed, err := strconv.Atoi(l); err == nil && parsed > 0 && parsed <= 1000 {
+			limit = parsed
+		}
+	}
+
+	records, err := h.store.GetFlowRecords(routerID, exporterID, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"flowRecords": records})
+}
+
+// handleRouterFlowsByTime handles NetFlow/IPFIX flow record queries by time range
+func (h *Handler) handleRouterFlowsByTime(w http.ResponseWriter, r *http.Request, routerID string) {
+	fromStr := r.URL.Query().Get("from")
+	toStr := r.URL.Query().Get("to")
+	limit := 100
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if parsed, err := strconv.Atoi(l); err == nil && parsed > 0 && parsed <= 1000 {
+			limit = parsed
+		}
+	}
+
+	var from, to time.Time
+	if fromStr != "" {
+		if parsed, err := time.Parse(time.RFC3339, fromStr); err == nil {
+			from = parsed
+		} else {
+			writeError(w, http.StatusBadRequest, "invalid 'from' time format, use RFC3339")
+			return
+		}
+	}
+	if toStr != "" {
+		if parsed, err := time.Parse(time.RFC3339, toStr); err == nil {
+			to = parsed
+		} else {
+			writeError(w, http.StatusBadRequest, "invalid 'to' time format, use RFC3339")
+			return
+		}
+	}
+
+	if from.IsZero() {
+		from = time.Now().UTC().Add(-24 * time.Hour)
+	}
+	if to.IsZero() {
+		to = time.Now().UTC()
+	}
+
+	records, err := h.store.GetFlowRecordsByTime(routerID, from, to, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"flowRecords": records})
 }
 
 // handleBackup creates a full database backup

@@ -19,24 +19,23 @@ import (
 	"github.com/google/uuid"
 )
 
-
 // SQLiteStore holds RADAR devices, observations, onboarding state, superuser hash,
 // router profiles, users (RBAC), and environment monitoring configuration with SQLite persistence.
 type SQLiteStore struct {
-	mu            sync.RWMutex
-	db            *sql.DB
-	dbPath        string
-	seededDemo    bool
-	setup         model.SetupState
-	superuser     *model.SuperuserRecord // legacy, for backward compat
-	bootstrapMode string               // "installed" when the single-superadmin index is enforced, else the skip reason
-	users         map[string]*model.User
-	routers       map[string]model.RouterProfile
-	envMonitoring model.EnvMonitorConfig
-	devices       map[string]model.Device
-	observations  []model.Observation
+	mu             sync.RWMutex
+	db             *sql.DB
+	dbPath         string
+	seededDemo     bool
+	setup          model.SetupState
+	superuser      *model.SuperuserRecord // legacy, for backward compat
+	bootstrapMode  string                 // "installed" when the single-superadmin index is enforced, else the skip reason
+	users          map[string]*model.User
+	routers        map[string]model.RouterProfile
+	envMonitoring  model.EnvMonitorConfig
+	devices        map[string]model.Device
+	observations   []model.Observation
 	lastPersistErr error
-	encryptionKey string // for router password encryption
+	encryptionKey  string // for router password encryption
 }
 
 // NewSQLiteStore creates a new SQLiteStore. Opens the database with WAL mode, applies migrations,
@@ -54,13 +53,13 @@ func NewSQLiteStore(dbPath string, seedDemo bool) (*SQLiteStore, error) {
 
 	now := time.Now().UTC()
 	s := &SQLiteStore{
-		dbPath:         dbPath,
-		routers:        make(map[string]model.RouterProfile),
-		users:          make(map[string]*model.User),
-		envMonitoring:  DefaultEnvMonitorConfig(now),
-		devices:        make(map[string]model.Device),
-		observations:   make([]model.Observation, 0, 128),
-		encryptionKey:  encryptionKey,
+		dbPath:        dbPath,
+		routers:       make(map[string]model.RouterProfile),
+		users:         make(map[string]*model.User),
+		envMonitoring: DefaultEnvMonitorConfig(now),
+		devices:       make(map[string]model.Device),
+		observations:  make([]model.Observation, 0, 128),
+		encryptionKey: encryptionKey,
 	}
 
 	// Open database with WAL mode
@@ -615,7 +614,8 @@ func (s *SQLiteStore) loadFromDB() error {
 	rows, err := s.db.Query(`
 		SELECT id, name, vendor, host, protocol, port, username, password_env_var,
 		       encrypted_password, poll_interval_sec, location, enabled,
-		       last_checked_at, last_check_ok, last_check_note
+		       last_checked_at, last_check_ok, last_check_note,
+		       netflow_port, netflow_allowed_cidrs, netflow_retention_days
 		FROM routers
 	`)
 	if err != nil {
@@ -628,10 +628,12 @@ func (s *SQLiteStore) loadFromDB() error {
 		var lastCheckedAt sql.NullTime
 		var lastCheckOK sql.NullBool
 		var lastCheckNote sql.NullString
+		var netflowAllowedCIDRs sql.NullString
 		if err := rows.Scan(
 			&r.ID, &r.Name, &r.Vendor, &r.Host, &r.Protocol, &r.Port,
 			&r.Username, &r.PasswordEnvVar, &encryptedPassword, &r.PollIntervalSec, &r.Location,
 			&r.Enabled, &lastCheckedAt, &lastCheckOK, &lastCheckNote,
+			&r.NetFlowPort, &netflowAllowedCIDRs, &r.NetFlowRetentionDays,
 		); err != nil {
 			return fmt.Errorf("scan router: %w", err)
 		}
@@ -646,6 +648,9 @@ func (s *SQLiteStore) loadFromDB() error {
 		}
 		if lastCheckNote.Valid {
 			r.LastCheckNote = lastCheckNote.String
+		}
+		if netflowAllowedCIDRs.Valid && strings.TrimSpace(netflowAllowedCIDRs.String) != "" {
+			r.NetFlowAllowedCIDRs = strings.Split(netflowAllowedCIDRs.String, ",")
 		}
 		s.routers[r.ID] = r
 	}
@@ -795,8 +800,10 @@ func (s *SQLiteStore) upsertRouterLocked(r *model.RouterProfile) error {
 	_, err := s.db.Exec(`
 		INSERT INTO routers (id, name, vendor, host, protocol, port, username, password_env_var,
 			encrypted_password, poll_interval_sec, location, enabled,
-			last_checked_at, last_check_ok, last_check_note, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			last_checked_at, last_check_ok, last_check_note,
+			netflow_port, netflow_allowed_cidrs, netflow_retention_days,
+			created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			name = excluded.name,
 			vendor = excluded.vendor,
@@ -812,10 +819,14 @@ func (s *SQLiteStore) upsertRouterLocked(r *model.RouterProfile) error {
 			last_checked_at = excluded.last_checked_at,
 			last_check_ok = excluded.last_check_ok,
 			last_check_note = excluded.last_check_note,
+			netflow_port = excluded.netflow_port,
+			netflow_allowed_cidrs = excluded.netflow_allowed_cidrs,
+			netflow_retention_days = excluded.netflow_retention_days,
 			updated_at = excluded.updated_at
 	`, r.ID, r.Name, r.Vendor, r.Host, r.Protocol, r.Port, r.Username, r.PasswordEnvVar,
 		nullIfEmpty(r.EncryptedPassword), r.PollIntervalSec, r.Location, r.Enabled,
-		r.LastCheckedAt, r.LastCheckOK, r.LastCheckNote, now, now)
+		r.LastCheckedAt, r.LastCheckOK, r.LastCheckNote,
+		r.NetFlowPort, strings.Join(r.NetFlowAllowedCIDRs, ","), r.NetFlowRetentionDays, now, now)
 	return err
 }
 
@@ -1370,17 +1381,20 @@ func (s *SQLiteStore) GetRouterWithCredentials(routerID string) (*model.RouterPr
 	var lastCheckOK sql.NullBool
 	var lastCheckNote sql.NullString
 	var encryptedPassword sql.NullString
+	var netflowAllowedCIDRs sql.NullString
 
 	err := s.db.QueryRow(`
 		SELECT id, name, vendor, host, protocol, port, username, password_env_var,
 		       encrypted_password, poll_interval_sec, location, enabled,
-		       last_checked_at, last_check_ok, last_check_note
+		       last_checked_at, last_check_ok, last_check_note,
+		       netflow_port, netflow_allowed_cidrs, netflow_retention_days
 		FROM routers WHERE id = ?
 	`, routerID).Scan(
 		&r.ID, &r.Name, &r.Vendor, &r.Host, &r.Protocol, &r.Port,
 		&r.Username, &r.PasswordEnvVar, &encryptedPassword,
 		&r.PollIntervalSec, &r.Location, &r.Enabled,
 		&lastCheckedAt, &lastCheckOK, &lastCheckNote,
+		&r.NetFlowPort, &netflowAllowedCIDRs, &r.NetFlowRetentionDays,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -1397,6 +1411,9 @@ func (s *SQLiteStore) GetRouterWithCredentials(routerID string) (*model.RouterPr
 	}
 	if lastCheckNote.Valid {
 		r.LastCheckNote = lastCheckNote.String
+	}
+	if netflowAllowedCIDRs.Valid && strings.TrimSpace(netflowAllowedCIDRs.String) != "" {
+		r.NetFlowAllowedCIDRs = strings.Split(netflowAllowedCIDRs.String, ",")
 	}
 
 	// Decrypt password if encryption key is available and password exists.
@@ -1931,20 +1948,49 @@ func (s *SQLiteStore) ExportFullSnapshot() (model.StateSnapshot, error) {
 		trafficBuckets = append(trafficBuckets, tb)
 	}
 
+	// Get flow records
+	frRows, err := s.db.Query(`
+		SELECT id, router_id, exporter_id, template_id, flow_start, flow_end,
+			src_ip, dst_ip, src_port, dst_port, protocol, tcp_flags,
+			bytes_in, bytes_out, packets_in, packets_out,
+			input_iface, output_iface, is_sampled, sampling_rate,
+			observation_time, created_at
+		FROM flow_records ORDER BY observation_time DESC
+	`)
+	if err != nil {
+		return model.StateSnapshot{}, fmt.Errorf("load flow records: %w", err)
+	}
+	defer frRows.Close()
+
+	var flowRecords []model.FlowRecord
+	for frRows.Next() {
+		var fr model.FlowRecord
+		if err := frRows.Scan(&fr.ID, &fr.RouterID, &fr.ExporterID, &fr.TemplateID,
+			&fr.FlowStart, &fr.FlowEnd, &fr.SrcIP, &fr.DstIP,
+			&fr.SrcPort, &fr.DstPort, &fr.Protocol, &fr.TCPFlags,
+			&fr.BytesIn, &fr.BytesOut, &fr.PacketsIn, &fr.PacketsOut,
+			&fr.InputIface, &fr.OutputIface, &fr.IsSampled, &fr.SamplingRate,
+			&fr.ObservationTime, &fr.CreatedAt); err != nil {
+			return model.StateSnapshot{}, fmt.Errorf("scan flow record: %w", err)
+		}
+		flowRecords = append(flowRecords, fr)
+	}
+
 	return model.StateSnapshot{
-		Version:            model.Version,
-		SavedAt:            time.Now().UTC(),
-		SeededDemo:         s.seededDemo,
-		Setup:              &setupCopy,
-		Superuser:          s.superuser,
-		Routers:            routers,
-		EnvMonitoring:      &envCopy,
-		Devices:            devices,
-		Observations:       allObservations,
-		Users:              usersCopy,
-		NetworkIdentities:  networkIdentities,
-		DeviceSessions:     deviceSessions,
-		TrafficBuckets:     trafficBuckets,
+		Version:           model.Version,
+		SavedAt:           time.Now().UTC(),
+		SeededDemo:        s.seededDemo,
+		Setup:             &setupCopy,
+		Superuser:         s.superuser,
+		Routers:           routers,
+		EnvMonitoring:     &envCopy,
+		Devices:           devices,
+		Observations:      allObservations,
+		Users:             usersCopy,
+		NetworkIdentities: networkIdentities,
+		DeviceSessions:    deviceSessions,
+		TrafficBuckets:    trafficBuckets,
+		FlowRecords:       flowRecords,
 	}, nil
 }
 
@@ -1962,7 +2008,7 @@ func (s *SQLiteStore) ImportFullSnapshot(snap model.StateSnapshot) error {
 	now := time.Now().UTC()
 
 	// Clear existing data
-	tables := []string{"traffic_buckets", "device_sessions", "network_identities", "observations", "devices", "routers", "users", "superusers", "env_monitoring", "setup_state", "audit_log", "sessions"}
+	tables := []string{"flow_records", "traffic_buckets", "device_sessions", "network_identities", "observations", "devices", "routers", "users", "superusers", "env_monitoring", "setup_state", "audit_log", "sessions"}
 	for _, table := range tables {
 		if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s", table)); err != nil {
 			return fmt.Errorf("clear %s: %w", table, err)
@@ -2064,6 +2110,24 @@ func (s *SQLiteStore) ImportFullSnapshot(snap model.StateSnapshot) error {
 		}
 	}
 
+	// Import flow records (AV-023)
+	for _, fr := range snap.FlowRecords {
+		if _, err := tx.Exec(`
+			INSERT INTO flow_records (id, router_id, exporter_id, template_id, flow_start, flow_end,
+				src_ip, dst_ip, src_port, dst_port, protocol, tcp_flags,
+				bytes_in, bytes_out, packets_in, packets_out,
+				input_iface, output_iface, is_sampled, sampling_rate,
+				observation_time, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, fr.ID, fr.RouterID, fr.ExporterID, fr.TemplateID, fr.FlowStart, fr.FlowEnd,
+			fr.SrcIP, fr.DstIP, fr.SrcPort, fr.DstPort, fr.Protocol, fr.TCPFlags,
+			fr.BytesIn, fr.BytesOut, fr.PacketsIn, fr.PacketsOut,
+			fr.InputIface, fr.OutputIface, fr.IsSampled, fr.SamplingRate,
+			fr.ObservationTime, fr.CreatedAt); err != nil {
+			return fmt.Errorf("import flow record %s: %w", fr.ID, err)
+		}
+	}
+
 	// Import superuser
 	if snap.Superuser != nil && snap.Superuser.PasswordHash != "" {
 		if _, err := tx.Exec(`
@@ -2153,3 +2217,169 @@ func (s *SQLiteStore) GetRouterSourceHealth(routerID string) (health string, las
 	return
 }
 
+// ============================================================
+// Flow Records (AV-023 NetFlow/IPFIX)
+// ============================================================
+
+// UpsertFlowRecords inserts or updates flow records in batch.
+func (s *SQLiteStore) UpsertFlowRecords(records []model.FlowRecord) int {
+	if len(records) == 0 {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`
+		INSERT INTO flow_records (id, router_id, exporter_id, template_id, flow_start, flow_end,
+			src_ip, dst_ip, src_port, dst_port, protocol, tcp_flags,
+			bytes_in, bytes_out, packets_in, packets_out,
+			input_iface, output_iface, is_sampled, sampling_rate,
+			observation_time, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(router_id, exporter_id, template_id, flow_start, src_ip, dst_ip, src_port, dst_port, protocol)
+		DO UPDATE SET
+			flow_end = excluded.flow_end,
+			bytes_in = excluded.bytes_in,
+			bytes_out = excluded.bytes_out,
+			packets_in = excluded.packets_in,
+			packets_out = excluded.packets_out,
+			input_iface = excluded.input_iface,
+			output_iface = excluded.output_iface,
+			is_sampled = excluded.is_sampled,
+			sampling_rate = excluded.sampling_rate,
+			observation_time = excluded.observation_time
+	`)
+	if err != nil {
+		return 0
+	}
+	defer stmt.Close()
+
+	inserted := 0
+	for _, r := range records {
+		_, err := stmt.Exec(r.ID, r.RouterID, r.ExporterID, r.TemplateID,
+			r.FlowStart, r.FlowEnd, r.SrcIP, r.DstIP, r.SrcPort, r.DstPort,
+			r.Protocol, r.TCPFlags, r.BytesIn, r.BytesOut,
+			r.PacketsIn, r.PacketsOut, r.InputIface, r.OutputIface,
+			r.IsSampled, r.SamplingRate, r.ObservationTime, r.CreatedAt)
+		if err != nil {
+			continue
+		}
+		inserted++
+	}
+	if err := tx.Commit(); err != nil {
+		return 0
+	}
+	return inserted
+}
+
+// GetFlowRecords returns flow records for a router/exporter.
+func (s *SQLiteStore) GetFlowRecords(routerID, exporterID string, limit int) ([]*model.FlowRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	query := `
+		SELECT id, router_id, exporter_id, template_id, flow_start, flow_end,
+			src_ip, dst_ip, src_port, dst_port, protocol, tcp_flags,
+			bytes_in, bytes_out, packets_in, packets_out,
+			input_iface, output_iface, is_sampled, sampling_rate,
+			observation_time, created_at
+		FROM flow_records WHERE router_id = ?
+	`
+	args := []any{routerID}
+	if exporterID != "" {
+		query += " AND exporter_id = ?"
+		args = append(args, exporterID)
+	}
+	query += " ORDER BY observation_time DESC"
+	if limit > 0 {
+		query += " LIMIT ?"
+		args = append(args, limit)
+	}
+
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("get flow records: %w", err)
+	}
+	defer rows.Close()
+
+	var records []*model.FlowRecord
+	for rows.Next() {
+		var r model.FlowRecord
+		if err := rows.Scan(&r.ID, &r.RouterID, &r.ExporterID, &r.TemplateID,
+			&r.FlowStart, &r.FlowEnd, &r.SrcIP, &r.DstIP,
+			&r.SrcPort, &r.DstPort, &r.Protocol, &r.TCPFlags,
+			&r.BytesIn, &r.BytesOut, &r.PacketsIn, &r.PacketsOut,
+			&r.InputIface, &r.OutputIface, &r.IsSampled, &r.SamplingRate,
+			&r.ObservationTime, &r.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan flow record: %w", err)
+		}
+		records = append(records, &r)
+	}
+	return records, nil
+}
+
+// GetFlowRecordsByTime returns flow records within a time range.
+func (s *SQLiteStore) GetFlowRecordsByTime(routerID string, start, end time.Time, limit int) ([]*model.FlowRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	query := `
+		SELECT id, router_id, exporter_id, template_id, flow_start, flow_end,
+			src_ip, dst_ip, src_port, dst_port, protocol, tcp_flags,
+			bytes_in, bytes_out, packets_in, packets_out,
+			input_iface, output_iface, is_sampled, sampling_rate,
+			observation_time, created_at
+		FROM flow_records WHERE router_id = ? AND observation_time >= ? AND observation_time <= ?
+		ORDER BY observation_time DESC
+	`
+	args := []any{routerID, start, end}
+	if limit > 0 {
+		query += " LIMIT ?"
+		args = append(args, limit)
+	}
+
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("get flow records by time: %w", err)
+	}
+	defer rows.Close()
+
+	var records []*model.FlowRecord
+	for rows.Next() {
+		var r model.FlowRecord
+		if err := rows.Scan(&r.ID, &r.RouterID, &r.ExporterID, &r.TemplateID,
+			&r.FlowStart, &r.FlowEnd, &r.SrcIP, &r.DstIP,
+			&r.SrcPort, &r.DstPort, &r.Protocol, &r.TCPFlags,
+			&r.BytesIn, &r.BytesOut, &r.PacketsIn, &r.PacketsOut,
+			&r.InputIface, &r.OutputIface, &r.IsSampled, &r.SamplingRate,
+			&r.ObservationTime, &r.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan flow record: %w", err)
+		}
+		records = append(records, &r)
+	}
+	return records, nil
+}
+
+// DeleteFlowRecordsBefore deletes flow records for a router whose observation time is older
+// than cutoff. It returns the number of rows removed. A zero retention window is handled
+// by the caller; this method always applies the supplied cutoff.
+func (s *SQLiteStore) DeleteFlowRecordsBefore(routerID string, cutoff time.Time) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	result, err := s.db.Exec(`DELETE FROM flow_records WHERE router_id = ? AND observation_time < ?`, routerID, cutoff)
+	if err != nil {
+		return 0
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return 0
+	}
+	return int(affected)
+}

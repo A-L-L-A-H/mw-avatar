@@ -337,6 +337,75 @@ DROP TABLE IF EXISTS users;
 	`,
 			Checksum: "v4-traffic-buckets-backup-metadata",
 		},
+		{
+			Version:     5,
+			Description: "Flow records table for NetFlow v5/v9/IPFIX ingestion (AV-023)",
+			Up: `
+		CREATE TABLE IF NOT EXISTS flow_records (
+		    id TEXT PRIMARY KEY,
+		    router_id TEXT NOT NULL,
+		    exporter_id TEXT NOT NULL,
+		    template_id INTEGER NOT NULL,
+		    flow_start DATETIME NOT NULL,
+		    flow_end DATETIME NOT NULL,
+		    src_ip TEXT NOT NULL,
+		    dst_ip TEXT NOT NULL,
+		    src_port INTEGER NOT NULL DEFAULT 0,
+		    dst_port INTEGER NOT NULL DEFAULT 0,
+		    protocol INTEGER NOT NULL DEFAULT 0,
+		    tcp_flags INTEGER NOT NULL DEFAULT 0,
+		    bytes_in INTEGER NOT NULL DEFAULT 0,
+		    bytes_out INTEGER NOT NULL DEFAULT 0,
+		    packets_in INTEGER NOT NULL DEFAULT 0,
+		    packets_out INTEGER NOT NULL DEFAULT 0,
+		    input_iface INTEGER NOT NULL DEFAULT 0,
+		    output_iface INTEGER NOT NULL DEFAULT 0,
+		    is_sampled BOOLEAN NOT NULL DEFAULT 0,
+		    sampling_rate INTEGER NOT NULL DEFAULT 0,
+		    observation_time DATETIME NOT NULL,
+		    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+
+		CREATE INDEX IF NOT EXISTS idx_flow_records_router ON flow_records(router_id);
+		CREATE INDEX IF NOT EXISTS idx_flow_records_exporter ON flow_records(exporter_id);
+		CREATE INDEX IF NOT EXISTS idx_flow_records_time ON flow_records(observation_time DESC);
+		CREATE INDEX IF NOT EXISTS idx_flow_records_src_dst ON flow_records(src_ip, dst_ip);
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_flow_records_unique ON flow_records(router_id, exporter_id, template_id, flow_start, src_ip, dst_ip, src_port, dst_port, protocol);
+		`,
+			Down: `
+		DROP TABLE IF EXISTS flow_records;
+		`,
+			Checksum: "v5-flow-records-netflow-ipfix",
+		},
+		{
+			Version:     6,
+			Description: "NetFlow receiver settings and syslog events (AV-023/AV-024)",
+			Up: `
+		ALTER TABLE routers ADD COLUMN netflow_port INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE routers ADD COLUMN netflow_allowed_cidrs TEXT NOT NULL DEFAULT '';
+		ALTER TABLE routers ADD COLUMN netflow_retention_days INTEGER NOT NULL DEFAULT 0;
+
+		CREATE TABLE IF NOT EXISTS syslog_events (
+		    id TEXT PRIMARY KEY,
+		    router_id TEXT NOT NULL,
+		    source_ip TEXT NOT NULL,
+		    facility INTEGER NOT NULL DEFAULT 0,
+		    severity INTEGER NOT NULL DEFAULT 0,
+		    timestamp DATETIME NOT NULL,
+		    hostname TEXT,
+		    app_name TEXT,
+		    message TEXT NOT NULL,
+		    received_at DATETIME NOT NULL,
+		    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+		CREATE INDEX IF NOT EXISTS idx_syslog_events_router ON syslog_events(router_id);
+		CREATE INDEX IF NOT EXISTS idx_syslog_events_time ON syslog_events(timestamp DESC);
+		`,
+			Down: `
+		DROP TABLE IF EXISTS syslog_events;
+		`,
+			Checksum: "v6-netflow-receiver-syslog-events",
+		},
 	}
 }
 
@@ -508,6 +577,7 @@ func WriteReceipt(path string, receipt MigrationReceipt) error {
 	}
 	return os.WriteFile(path, data, 0o600)
 }
+
 // EnsureSingleSuperAdminIndex installs a partial unique index guaranteeing that at most one
 // superadmin row can exist. This is the SQL-layer backstop behind the bootstrap check in
 // CreateUser: two processes (or two store instances) racing to create the first administrator

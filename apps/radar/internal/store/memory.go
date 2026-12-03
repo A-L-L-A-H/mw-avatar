@@ -630,3 +630,19 @@ func (s *MemoryStore) ExportFullSnapshot() (model.StateSnapshot, error) {
 func (s *MemoryStore) ImportFullSnapshot(snap model.StateSnapshot) error {
 	return errors.New("not implemented in MemoryStore")
 }
+
+// ============================================================
+// Flow Records (AV-023 NetFlow/IPFIX) - MemoryStore stubs
+// ============================================================
+
+func (s *MemoryStore) UpsertFlowRecords(records []model.FlowRecord) int {
+	return 0
+}
+
+func (s *MemoryStore) GetFlowRecords(routerID, exporterID string, limit int) ([]*model.FlowRecord, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetFlowRecordsByTime(routerID string, start, end time.Time, limit int) ([]*model.FlowRecord, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}

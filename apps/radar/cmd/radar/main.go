@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -22,6 +23,7 @@ import (
 	"github.com/avatar-workshop/radar/internal/engine"
 	"github.com/avatar-workshop/radar/internal/mikrotik"
 	"github.com/avatar-workshop/radar/internal/model"
+	"github.com/avatar-workshop/radar/internal/netflow"
 	"github.com/avatar-workshop/radar/internal/router"
 	"github.com/avatar-workshop/radar/internal/server"
 	"github.com/avatar-workshop/radar/internal/store"
@@ -197,9 +199,23 @@ func startRouterPoller(ctx context.Context, st *store.SQLiteStore, fallbackInter
 	dailyTicker := time.NewTicker(24 * time.Hour)
 	defer dailyTicker.Stop()
 
+	// AV-023: per-router NetFlow/IPFIX UDP receivers. A receiver is created only for routers
+	// with NetFlowPort > 0; templates stay in the collector across packets from the same
+	// exporter so v9/IPFIX data flowsets can be decoded after their template flowsets.
+	flowCollectors := make(map[string]*netflow.NetFlowCollector)
+	flowListeners := make(map[string]net.PacketConn)
+	startNetFlowListener(ctx, st, flowCollectors, flowListeners)
+
+	// AV-023: hourly cleanup of flow records older than each router's retention window.
+	retentionTicker := time.NewTicker(1 * time.Hour)
+	defer retentionTicker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
+			for _, conn := range flowListeners {
+				_ = conn.Close()
+			}
 			return
 
 		case <-ticker.C:
@@ -332,6 +348,88 @@ func startRouterPoller(ctx context.Context, st *store.SQLiteStore, fallbackInter
 
 		case <-dailyTicker.C:
 			runTrafficAggregation(ctx, st, "daily")
+
+		case <-retentionTicker.C:
+			enforceFlowRetention(st)
+		}
+	}
+}
+
+// startNetFlowListener opens one UDP socket per configured router and feeds packets into a
+// dedicated collector. CIDR allowlists are checked on each packet against the source address.
+func startNetFlowListener(ctx context.Context, st *store.SQLiteStore, collectors map[string]*netflow.NetFlowCollector, conns map[string]net.PacketConn) {
+	for _, profile := range st.ListRouters() {
+		if profile.NetFlowPort <= 0 {
+			continue
+		}
+		addr := fmt.Sprintf("0.0.0.0:%d", profile.NetFlowPort)
+		conn, err := net.ListenPacket("udp", addr)
+		if err != nil {
+			fmt.Printf("netflow: router %s port %d: %v\n", profile.ID, profile.NetFlowPort, err)
+			continue
+		}
+		conns[profile.ID] = conn
+
+		collector := netflow.NewNetFlowCollector(profile.ID, nil)
+		collector.SetStore(st)
+		collectors[profile.ID] = collector
+
+		var allowed []*net.IPNet
+		for _, cidr := range profile.NetFlowAllowedCIDRs {
+			_, parsed, err := net.ParseCIDR(strings.TrimSpace(cidr))
+			if err != nil {
+				fmt.Printf("netflow: router %s invalid CIDR %q: %v\n", profile.ID, cidr, err)
+				continue
+			}
+			allowed = append(allowed, parsed)
+		}
+
+		go func(routerID string, conn net.PacketConn, collector *netflow.NetFlowCollector, allowed []*net.IPNet) {
+			buf := make([]byte, 65536)
+			for {
+				n, remote, err := conn.ReadFrom(buf)
+				if err != nil {
+					if ctx.Err() == nil {
+						fmt.Printf("netflow: %s listener stopped: %v\n", routerID, err)
+					}
+					return
+				}
+				if len(allowed) > 0 {
+					host, _, err := net.SplitHostPort(remote.String())
+					if err != nil {
+						continue
+					}
+					ip := net.ParseIP(host)
+					permitted := false
+					for _, network := range allowed {
+						if network.Contains(ip) {
+							permitted = true
+							break
+						}
+					}
+					if !permitted {
+						continue
+					}
+				}
+				if _, err := collector.ProcessPacket(buf[:n], remote); err != nil {
+					fmt.Printf("netflow: %s packet from %s: %v\n", routerID, remote, err)
+				}
+			}
+		}(profile.ID, conn, collector, allowed)
+	}
+}
+
+// enforceFlowRetention deletes flow records outside each router's configured retention window.
+// A zero retention value means "keep forever".
+func enforceFlowRetention(st *store.SQLiteStore) {
+	for _, profile := range st.ListRouters() {
+		if profile.NetFlowRetentionDays <= 0 {
+			continue
+		}
+		cutoff := time.Now().UTC().AddDate(0, 0, -profile.NetFlowRetentionDays)
+		deleted := st.DeleteFlowRecordsBefore(profile.ID, cutoff)
+		if deleted > 0 {
+			fmt.Printf("netflow: router %s removed %d expired flow record(s)\n", profile.ID, deleted)
 		}
 	}
 }

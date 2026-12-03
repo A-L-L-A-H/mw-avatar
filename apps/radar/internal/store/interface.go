@@ -70,5 +70,10 @@ type Store interface {
 	ExportFullSnapshot() (model.StateSnapshot, error)
 	ImportFullSnapshot(snap model.StateSnapshot) error
 
+	// Flow Records (AV-023 NetFlow/IPFIX)
+	UpsertFlowRecords(records []model.FlowRecord) int
+	GetFlowRecords(routerID, exporterID string, limit int) ([]*model.FlowRecord, error)
+	GetFlowRecordsByTime(routerID string, start, end time.Time, limit int) ([]*model.FlowRecord, error)
+
 	Close() error
 }
