@@ -32,6 +32,8 @@ jobs:
         run: bun run test:web
       - name: Run UI tests
         run: bun run test:ui
+      - name: Audit JS dependencies
+        run: bun audit
       - name: Build all packages & web
         run: |
           bun run --filter @avatar/ui build

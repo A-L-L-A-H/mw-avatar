@@ -14,7 +14,9 @@ services:
     container_name: avatar-mw-web
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      # Bind to loopback by default. Publish through a reverse proxy (Caddy/Traefik) rather
+      # than exposing the app port directly; set AVATAR_WEB_BIND=0.0.0.0 to override.
+      - "${AVATAR_WEB_BIND:-127.0.0.1}:3000:3000"
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
@@ -48,7 +50,9 @@ services:
     container_name: avatar-mw-radar
     restart: unless-stopped
     ports:
-      - "8787:8787"
+      # Bind to loopback by default so login and setup are not exposed to the internet.
+      # Set AVATAR_RADAR_BIND=0.0.0.0 only when a proxy on another host must reach it.
+      - "${AVATAR_RADAR_BIND:-127.0.0.1}:8787:8787"
     environment:
       RADAR_LISTEN_ADDR: 0.0.0.0:8787
       RADAR_DATA_FILE: /app/data/radar.db
@@ -56,6 +60,10 @@ services:
       # Set these via .env for production:
       RADAR_ENCRYPTION_KEY: ${RADAR_ENCRYPTION_KEY:-}
       RADAR_SESSION_SECRET: ${RADAR_SESSION_SECRET:-}
+      # Machine-to-machine token the web front end presents to the daemon.
+      RADAR_API_TOKEN: ${RADAR_API_TOKEN:-}
+      # Required only when the daemon is reachable from a non-local address before setup.
+      RADAR_SETUP_TOKEN: ${RADAR_SETUP_TOKEN:-}
       # Optional: polling interval override (default 60s)
       RADAR_POLL_INTERVAL_SECONDS: ${RADAR_POLL_INTERVAL_SECONDS:-60}
     volumes:

@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0.0",
+  "task_urn": "urn:mw:work:local/repo:av-roadmap-next:W1/T02",
+  "code": "T02",
+  "parent_proof_hashes": [],
+  "commands": [
+    {
+      "cmd": "cd apps/radar; go test ./cmd/radar",
+      "exit_code": 0,
+      "duration_ms": 2489,
+      "stdout_sha256": "c89b3b3ee2c73d97e2853227e9ae7fe0cc8d9bb6f85154e9743d6a3c631455bc",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redacted_excerpt": "ok  \tgithub.com/avatar-workshop/radar/cmd/radar\t(cached)\n\n"
+    }
+  ],
+  "diff_files": [
+    "apps/radar/cmd/radar/doctor.go",
+    ".plan/.brain/taskos.sqlite",
+    ".plan/.brain/taskos.sqlite-shm",
+    ".plan/.brain/taskos.sqlite-wal",
+    ".plan/av-roadmap-next/.leases.local.json",
+    ".plan/av-roadmap-next/ADR-001-av-roadmap-next.md",
+    ".plan/av-roadmap-next/evidence/T01.proof.json",
+    ".plan/av-roadmap-next/manifest.json",
+    ".plan/av-roadmap-next/specs/W0.md",
+    ".plan/av-roadmap-next/specs/W1.md",
+    ".plan/av-roadmap-next/specs/W2.md",
+    ".plan/av-roadmap-next/specs/W3.md",
+    ".plan/av-roadmap-next/specs/W4.md",
+    ".plan/av-roadmap-next/specs/W5.md",
+    ".plan/av-roadmap-next/waves/W0.json",
+    ".plan/av-roadmap-next/waves/W1.json",
+    ".plan/av-roadmap-next/waves/W2.json",
+    ".plan/av-roadmap-next/waves/W3.json",
+    ".plan/av-roadmap-next/waves/W4.json",
+    ".plan/av-roadmap-next/waves/W5.json",
+    ".plan/memory/episodes.jsonl",
+    "apps/radar/cmd/radar/doctor_test.go"
+  ],
+  "owner_files_verified": true,
+  "acceptance_criteria_state": [
+    {
+      "criterion": "Doctor test covers env key and key file paths",
+      "satisfied": true
+    }
+  ],
+  "commit_sha": null,
+  "model_tier": "standard",
+  "agent_runtime": "cli",
+  "verified_at": "2026-12-03T10:28:25.030Z",
+  "envelope_sha256": "0cbd358b9eb02703883ea42632078bad18296968e8dca0b5927f91be2fbaa560"
+}

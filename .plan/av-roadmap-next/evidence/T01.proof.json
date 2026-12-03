@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0.0",
+  "task_urn": "urn:mw:work:local/repo:av-roadmap-next:W1/T01",
+  "code": "T01",
+  "parent_proof_hashes": [],
+  "commands": [
+    {
+      "cmd": "grep -n \"go-version: '1.26.0'\" .github/workflows/ci.yml; grep -n 'apps/radar/cmd/radar-desktop/frontend/package.json' Dockerfile",
+      "exit_code": 0,
+      "duration_ms": 1154,
+      "stdout_sha256": "70091224223939b9b90b75b134b16657423f502ed9d2cf85a6ce862cd816ef1a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redacted_excerpt": "37:          go-version: '1.26.0'\n9:COPY apps/radar/cmd/radar-desktop/frontend/package.json apps/radar/cmd/radar-desktop/frontend/package.json\n\n"
+    }
+  ],
+  "diff_files": [
+    ".github/workflows/ci.yml",
+    "Dockerfile",
+    ".plan/.brain/taskos.sqlite",
+    ".plan/.brain/taskos.sqlite-shm",
+    ".plan/.brain/taskos.sqlite-wal",
+    ".plan/av-roadmap-next/.leases.local.json",
+    ".plan/av-roadmap-next/ADR-001-av-roadmap-next.md",
+    ".plan/av-roadmap-next/manifest.json",
+    ".plan/av-roadmap-next/specs/W0.md",
+    ".plan/av-roadmap-next/specs/W1.md",
+    ".plan/av-roadmap-next/specs/W2.md",
+    ".plan/av-roadmap-next/specs/W3.md",
+    ".plan/av-roadmap-next/specs/W4.md",
+    ".plan/av-roadmap-next/specs/W5.md",
+    ".plan/av-roadmap-next/waves/W0.json",
+    ".plan/av-roadmap-next/waves/W1.json",
+    ".plan/av-roadmap-next/waves/W2.json",
+    ".plan/av-roadmap-next/waves/W3.json",
+    ".plan/av-roadmap-next/waves/W4.json",
+    ".plan/av-roadmap-next/waves/W5.json",
+    ".plan/memory/episodes.jsonl"
+  ],
+  "owner_files_verified": true,
+  "acceptance_criteria_state": [
+    {
+      "criterion": "Existing CI workflow still runs bun, go and docker jobs",
+      "satisfied": true
+    }
+  ],
+  "commit_sha": null,
+  "model_tier": "fast",
+  "agent_runtime": "cli",
+  "verified_at": "2026-12-03T10:26:54.758Z",
+  "envelope_sha256": "1d52c133741fb754d80be3c100c7927d953b751558e9a437ca235a7b9209e934"
+}

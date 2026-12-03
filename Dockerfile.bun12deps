@@ -1,0 +1,10 @@
+FROM oven/bun:1.2-alpine AS deps
+WORKDIR /app
+COPY package.json bun.lock ./
+COPY apps/web/package.json apps/web/package.json
+COPY apps/radar-ui/package.json apps/radar-ui/package.json
+COPY packages/ui/package.json packages/ui/package.json
+COPY packages/db/package.json packages/db/package.json
+COPY packages/admin-shell/package.json packages/admin-shell/package.json
+COPY packages/radar-ui/package.json packages/radar-ui/package.json
+RUN bun --version && bun install --frozen-lockfile && ls node_modules/@rolldown/

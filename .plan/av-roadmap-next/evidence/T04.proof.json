@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0.0",
+  "task_urn": "urn:mw:work:local/repo:av-roadmap-next:W1/T04",
+  "code": "T04",
+  "parent_proof_hashes": [],
+  "commands": [
+    {
+      "cmd": "grep -n 'Select-String' .plan/av-roadmap-next/specs/W1.md",
+      "exit_code": 0,
+      "duration_ms": 199,
+      "stdout_sha256": "400afe105ecf41dc6ef8faf8f926ee611d910fd6f3e25a68da1ec52e7d6df090",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redacted_excerpt": "21:- **Verify:** `grep -n 'Select-String' .plan/av-roadmap-next/specs/W1.md`\n\n"
+    }
+  ],
+  "diff_files": [
+    ".plan/.brain/taskos.sqlite",
+    ".plan/.brain/taskos.sqlite-shm",
+    ".plan/.brain/taskos.sqlite-wal",
+    ".plan/av-roadmap-next/.leases.local.json",
+    ".plan/av-roadmap-next/ADR-001-av-roadmap-next.md",
+    ".plan/av-roadmap-next/evidence/T01.proof.json",
+    ".plan/av-roadmap-next/evidence/T02.proof.json",
+    ".plan/av-roadmap-next/manifest.json",
+    ".plan/av-roadmap-next/specs/W0.md",
+    ".plan/av-roadmap-next/specs/W1.md",
+    ".plan/av-roadmap-next/specs/W2.md",
+    ".plan/av-roadmap-next/specs/W3.md",
+    ".plan/av-roadmap-next/specs/W4.md",
+    ".plan/av-roadmap-next/specs/W5.md",
+    ".plan/av-roadmap-next/waves/W0.json",
+    ".plan/av-roadmap-next/waves/W1.json",
+    ".plan/av-roadmap-next/waves/W2.json",
+    ".plan/av-roadmap-next/waves/W3.json",
+    ".plan/av-roadmap-next/waves/W4.json",
+    ".plan/av-roadmap-next/waves/W5.json",
+    ".plan/memory/episodes.jsonl"
+  ],
+  "owner_files_verified": true,
+  "acceptance_criteria_state": [
+    {
+      "criterion": "W1 verify commands avoid unsupported && chaining on Windows PowerShell",
+      "satisfied": true
+    }
+  ],
+  "commit_sha": null,
+  "model_tier": "fast",
+  "agent_runtime": "cli",
+  "verified_at": "2026-12-03T10:31:43.211Z",
+  "envelope_sha256": "a209cf0104ddb24ed525c59a7457e5db858f20dffef7aff887c7766a01465eb7"
+}

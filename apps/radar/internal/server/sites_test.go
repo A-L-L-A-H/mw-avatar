@@ -25,14 +25,14 @@ func newSiteTestHandler(t *testing.T) (*Handler, *store.MemoryStore) {
 func TestSiteAPICrud(t *testing.T) {
 	h, _ := newSiteTestHandler(t)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/sites", bytes.NewBufferString(`{"id":"site-hq","name":"Headquarters","location":"Jakarta"}`))
+	req := localRequest(http.MethodPost, "/api/v1/sites", bytes.NewBufferString(`{"id":"site-hq","name":"Headquarters","location":"Jakarta"}`))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /api/v1/sites status = %d (%s); want 200", rec.Code, rec.Body.String())
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/sites", nil)
+	req = localRequest(http.MethodGet, "/api/v1/sites", nil)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -48,28 +48,28 @@ func TestSiteAPICrud(t *testing.T) {
 		t.Fatalf("sites = %+v", list.Sites)
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/sites/site-hq", nil)
+	req = localRequest(http.MethodGet, "/api/v1/sites/site-hq", nil)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET site status = %d; want 200", rec.Code)
 	}
 
-	req = httptest.NewRequest(http.MethodPut, "/api/v1/sites/site-hq", bytes.NewBufferString(`{"name":"HQ Renamed","location":"Bandung"}`))
+	req = localRequest(http.MethodPut, "/api/v1/sites/site-hq", bytes.NewBufferString(`{"name":"HQ Renamed","location":"Bandung"}`))
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT site status = %d (%s); want 200", rec.Code, rec.Body.String())
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/sites/site-missing", nil)
+	req = localRequest(http.MethodGet, "/api/v1/sites/site-missing", nil)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("GET missing site status = %d; want 404", rec.Code)
 	}
 
-	req = httptest.NewRequest(http.MethodDelete, "/api/v1/sites/site-hq", nil)
+	req = localRequest(http.MethodDelete, "/api/v1/sites/site-hq", nil)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -96,7 +96,7 @@ func TestSiteRouterGrouping(t *testing.T) {
 		t.Fatalf("upsert router b: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/routers?siteId=site-a", nil)
+	req := localRequest(http.MethodGet, "/api/v1/routers?siteId=site-a", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -112,7 +112,7 @@ func TestSiteRouterGrouping(t *testing.T) {
 		t.Fatalf("filtered routers = %+v", filtered.Routers)
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/sites/site-a/routers", nil)
+	req = localRequest(http.MethodGet, "/api/v1/sites/site-a/routers", nil)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -128,7 +128,7 @@ func TestSiteRouterGrouping(t *testing.T) {
 		t.Fatalf("site routers = %+v", scoped.Routers)
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/sites/site-a/diagnostics", nil)
+	req = localRequest(http.MethodGet, "/api/v1/sites/site-a/diagnostics", nil)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -164,7 +164,7 @@ func TestDeleteSiteWithAssignedRoutersIsRefused(t *testing.T) {
 		t.Fatalf("upsert router: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/sites/site-a", nil)
+	req := localRequest(http.MethodDelete, "/api/v1/sites/site-a", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusConflict {

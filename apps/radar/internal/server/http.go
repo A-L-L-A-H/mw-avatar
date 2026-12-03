@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -43,6 +44,8 @@ type Handler struct {
 	sessions  *auth.SessionManager
 	startedAt time.Time
 	mux       *http.ServeMux
+	// loginLimiter throttles authentication attempts per client address.
+	loginLimiter *loginLimiter
 	// classifier holds the compiled rule set. Configured sources are layered over the
 	// built-in table so an operator's rules apply without a rebuild.
 	classifier *classifier.Engine
@@ -55,11 +58,12 @@ func NewHandler(st store.Store) *Handler {
 		panic("radar: failed to initialize session manager: " + err.Error())
 	}
 	h := &Handler{
-		store:      st,
-		sessions:   sessions,
-		startedAt:  time.Now().UTC(),
-		mux:        http.NewServeMux(),
-		classifier: classifier.NewEngine(nil, nil),
+		store:        st,
+		sessions:     sessions,
+		startedAt:    time.Now().UTC(),
+		mux:          http.NewServeMux(),
+		loginLimiter: newLoginLimiter(10, 15*time.Minute),
+		classifier:   classifier.NewEngine(nil, nil),
 	}
 	h.reloadClassifier()
 	// Core telemetry & analytics routes (existing v0.1.0 contract preserved)
@@ -132,12 +136,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) requireAdminAuth(w http.ResponseWriter, r *http.Request) (auth.SessionClaims, bool) {
 	_, hasSuperuser, _ := h.store.SetupStatus()
 	if !hasSuperuser {
+		// Before setup the instance is unclaimed. Only a direct local operator may act on
+		// it; a proxied or remote caller must complete setup with the setup token instead.
+		if !isDirectLoopback(r) {
+			writeError(w, http.StatusUnauthorized, "setup required: complete initial setup from the local host or with the setup token")
+			return auth.SessionClaims{}, false
+		}
 		return auth.SessionClaims{Username: "local-unclaimed"}, true
 	}
 	token := extractBearerToken(r)
 	if token == "" {
 		writeError(w, http.StatusUnauthorized, "authentication required: missing Bearer token")
 		return auth.SessionClaims{}, false
+	}
+	if secretEqual(token, apiToken()) {
+		return auth.SessionClaims{Username: "api-token", Role: string(model.RoleSuperAdmin)}, true
 	}
 	claims, ok := h.sessions.Verify(token, time.Now().UTC())
 	if !ok {
@@ -152,13 +165,21 @@ func (h *Handler) requireAdminAuth(w http.ResponseWriter, r *http.Request) (auth
 func (h *Handler) requireRoleAuth(w http.ResponseWriter, r *http.Request, allowedRoles ...model.Role) (auth.SessionClaims, bool) {
 	_, hasSuperuser, _ := h.store.SetupStatus()
 	if !hasSuperuser {
-		// No auth configured yet - allow local access
+		// Before setup the instance is unclaimed. Only a direct local operator may act on
+		// it; a proxied or remote caller must complete setup with the setup token instead.
+		if !isDirectLoopback(r) {
+			writeError(w, http.StatusUnauthorized, "setup required: complete initial setup from the local host or with the setup token")
+			return auth.SessionClaims{}, false
+		}
 		return auth.SessionClaims{Username: "local-unclaimed", Role: string(model.RoleSuperAdmin)}, true
 	}
 	token := extractBearerToken(r)
 	if token == "" {
 		writeError(w, http.StatusUnauthorized, "authentication required: missing Bearer token")
 		return auth.SessionClaims{}, false
+	}
+	if secretEqual(token, apiToken()) {
+		return auth.SessionClaims{Username: "api-token", Role: string(model.RoleSuperAdmin)}, true
 	}
 	claims, ok := h.sessions.Verify(token, time.Now().UTC())
 	if !ok {
@@ -219,9 +240,52 @@ func extractBearerToken(r *http.Request) string {
 	return strings.TrimSpace(raw[7:])
 }
 
+// secretEqual compares two secrets in constant time. An empty expected value never matches,
+// so an unconfigured token cannot be satisfied by an empty header.
+func secretEqual(got, want string) bool {
+	if got == "" || want == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
+// apiToken returns the configured machine-to-machine bearer token, if any. It lets the web
+// front end authenticate to the daemon without a user session.
+func apiToken() string {
+	return strings.TrimSpace(os.Getenv("RADAR_API_TOKEN"))
+}
+
+// setupToken returns the configured one-time setup token, if any. It may be supplied inline
+// or through a file so the installer can keep it out of the process environment listing.
+func setupToken() string {
+	if token := strings.TrimSpace(os.Getenv("RADAR_SETUP_TOKEN")); token != "" {
+		return token
+	}
+	path := strings.TrimSpace(os.Getenv("RADAR_SETUP_TOKEN_FILE"))
+	if path == "" {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
 func (h *Handler) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if err := h.store.Ping(); err != nil {
+		// A daemon that cannot reach its database must fail readiness so container and
+		// systemd health checks restart or surface it instead of reporting false health.
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"status": "unavailable",
+			"engine": "radar-go",
+			"error":  "database unavailable",
+			"time":   time.Now().UTC().Format(time.RFC3339),
+		})
 		return
 	}
 	setupState, hasSuperuser, _ := h.store.SetupStatus()
@@ -261,6 +325,20 @@ func (h *Handler) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	// Setup creates the first Super Admin, so it is the most sensitive unauthenticated
+	// operation. When a setup token is configured it must match; without one, only a direct
+	// local operator may claim the instance. This closes remote takeover on a fresh install.
+	if _, hasSuperuser, _ := h.store.SetupStatus(); !hasSuperuser {
+		if want := setupToken(); want != "" {
+			if !secretEqual(r.Header.Get("X-Setup-Token"), want) {
+				writeError(w, http.StatusForbidden, "setup token required: send the X-Setup-Token header")
+				return
+			}
+		} else if !isDirectLoopback(r) {
+			writeError(w, http.StatusForbidden, "setup must be completed from the local host or with RADAR_SETUP_TOKEN configured")
+			return
+		}
+	}
 	var req struct {
 		Username      string               `json:"username"`
 		Email         string               `json:"email"`
@@ -279,6 +357,12 @@ func (h *Handler) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+
+	// The setup token is single-use: remove the file so it cannot be replayed if the
+	// superuser is ever reset.
+	if path := strings.TrimSpace(os.Getenv("RADAR_SETUP_TOKEN_FILE")); path != "" {
+		_ = os.Remove(path)
 	}
 
 	token, claims, err := h.sessions.Issue(strings.TrimSpace(req.Username), string(model.RoleSuperAdmin), time.Now().UTC())
@@ -321,6 +405,12 @@ func (h *Handler) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	limiterKey := "ip:" + clientIP(r)
+	if ok, retry := h.loginLimiter.allow(limiterKey, time.Now().UTC()); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())))
+		writeError(w, http.StatusTooManyRequests, "too many login attempts; retry later")
+		return
+	}
 	// Verify user credentials from users table (RBAC)
 	user, err := h.store.GetUserByUsername(req.Username)
 	if err != nil || user == nil {
@@ -338,6 +428,7 @@ func (h *Handler) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to issue session token")
 		return
 	}
+	h.loginLimiter.reset(limiterKey)
 	h.recordAudit(r, user.Username, "auth.login", "session", "", fmt.Sprintf("role=%s", user.Role))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token":   token,

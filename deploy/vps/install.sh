@@ -116,8 +116,15 @@ run install -d -m 0750 -o root -g "$SERVICE_USER" /etc/radar
 
 # --- 4. Environment file (no secrets in the unit, no secrets in argv) -------
 ENV_FILE=/etc/radar/radar.env
+SETUP_TOKEN_FILE="$DATA_DIR/setup-token"
 if [ -f "$ENV_FILE" ]; then
     say "keeping existing $ENV_FILE"
+    if ! grep -q '^RADAR_SETUP_TOKEN_FILE=' "$ENV_FILE"; then
+        say "adding RADAR_SETUP_TOKEN_FILE to $ENV_FILE"
+        if [ "$DRY_RUN" -eq 0 ]; then
+            printf 'RADAR_SETUP_TOKEN_FILE=%s\n' "$SETUP_TOKEN_FILE" >> "$ENV_FILE"
+        fi
+    fi
 else
     SESSION_SECRET=""
     if [ "$DRY_RUN" -eq 0 ]; then
@@ -134,10 +141,21 @@ RADAR_LISTEN_ADDR=$ADDR
 RADAR_DATA_FILE=$DATA_DIR/radar.db
 RADAR_DATA_DIR=$DATA_DIR
 RADAR_SESSION_SECRET=$SESSION_SECRET
+RADAR_SETUP_TOKEN_FILE=$SETUP_TOKEN_FILE
 ENVEOF
         chown root:"$SERVICE_USER" "$ENV_FILE"
         chmod 0640 "$ENV_FILE"
     fi
+fi
+
+# A fresh install is unclaimed. The setup token lets the operator create the first Super
+# Admin over HTTPS without letting any remote visitor claim the instance. The daemon removes
+# the file after setup, and the token is ignored once a superuser exists.
+if [ ! -f "$SETUP_TOKEN_FILE" ] && [ "$DRY_RUN" -eq 0 ]; then
+    say "generating one-time setup token"
+    head -c 32 /dev/urandom | base64 | tr -d '\n=/+' > "$SETUP_TOKEN_FILE"
+    chown "$SERVICE_USER":"$SERVICE_USER" "$SETUP_TOKEN_FILE"
+    chmod 0600 "$SETUP_TOKEN_FILE"
 fi
 
 # The router credential key lives beside the database with owner-only permissions and is
@@ -207,6 +225,10 @@ say "  logs:     journalctl -u radar -f"
 say "  data:     $DATA_DIR (database, key, backups)"
 say "  env:      $ENV_FILE"
 say ""
+if [ -f "$SETUP_TOKEN_FILE" ]; then
+    say "  setup token: $(cat "$SETUP_TOKEN_FILE")"
+    say "  send it as the X-Setup-Token header when completing setup."
+fi
 if [ -n "$DOMAIN" ]; then
     say "Open https://$DOMAIN and create the first Super Admin. No default credentials exist."
 else
