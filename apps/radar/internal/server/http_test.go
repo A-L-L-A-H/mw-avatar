@@ -22,7 +22,7 @@ func TestHTTPHandlers(t *testing.T) {
 	h := NewHandler(st)
 
 	// 1. Overview
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/overview", nil)
+	req := localRequest(http.MethodGet, "/api/v1/overview", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -37,7 +37,7 @@ func TestHTTPHandlers(t *testing.T) {
 	}
 
 	// 1a. Built-in desktop UI
-	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req = localRequest(http.MethodGet, "/", nil)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -49,7 +49,7 @@ func TestHTTPHandlers(t *testing.T) {
 
 	// 2. Classify
 	body := bytes.NewBufferString(`{"domain":"api.github.com"}`)
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/classify", body)
+	req = localRequest(http.MethodPost, "/api/v1/classify", body)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -58,7 +58,7 @@ func TestHTTPHandlers(t *testing.T) {
 
 	// 3. Ingest MikroTik log (unclaimed local mode remains backward-compatible)
 	ingestBody := bytes.NewBufferString(`{"router":"rb5009-test","rawLog":"dns,packet query from 192.168.88.99: #501 api.github.com. A"}`)
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/ingest", ingestBody)
+	req = localRequest(http.MethodPost, "/api/v1/ingest", ingestBody)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -67,7 +67,7 @@ func TestHTTPHandlers(t *testing.T) {
 
 	// 4. Reject empty classify input
 	badBody := bytes.NewBufferString(`{"domain":""}`)
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/classify", badBody)
+	req = localRequest(http.MethodPost, "/api/v1/classify", badBody)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -107,7 +107,7 @@ func TestSetupAuthLockoutAndLegacyMigration(t *testing.T) {
 		"password": "radar-secure-password-2026",
 		"initialRouter": {"name":"Office RB5009","host":"192.168.88.1","protocol":"http","port":80,"pollIntervalSec":60}
 	}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/setup/complete", bytes.NewBufferString(setupPayload))
+	req := localRequest(http.MethodPost, "/api/v1/setup/complete", bytes.NewBufferString(setupPayload))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -122,7 +122,7 @@ func TestSetupAuthLockoutAndLegacyMigration(t *testing.T) {
 	}
 
 	// Second setup attempt must be locked out with 409 Conflict
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/setup/complete", bytes.NewBufferString(setupPayload))
+	req = localRequest(http.MethodPost, "/api/v1/setup/complete", bytes.NewBufferString(setupPayload))
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusConflict {
@@ -130,7 +130,7 @@ func TestSetupAuthLockoutAndLegacyMigration(t *testing.T) {
 	}
 
 	// Mutating endpoint without Bearer token must be rejected with 401
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/ingest", bytes.NewBufferString(`{"router":"r1","rawLog":"dns,packet query from 192.168.88.20: #1 example.com. A"}`))
+	req = localRequest(http.MethodPost, "/api/v1/ingest", bytes.NewBufferString(`{"router":"r1","rawLog":"dns,packet query from 192.168.88.20: #1 example.com. A"}`))
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
@@ -138,7 +138,7 @@ func TestSetupAuthLockoutAndLegacyMigration(t *testing.T) {
 	}
 
 	// Mutating endpoint with valid Bearer token must succeed
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/ingest", bytes.NewBufferString(`{"router":"r1","rawLog":"dns,packet query from 192.168.88.20: #1 example.com. A"}`))
+	req = localRequest(http.MethodPost, "/api/v1/ingest", bytes.NewBufferString(`{"router":"r1","rawLog":"dns,packet query from 192.168.88.20: #1 example.com. A"}`))
 	req.Header.Set("Authorization", "Bearer "+setupResp.Token)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

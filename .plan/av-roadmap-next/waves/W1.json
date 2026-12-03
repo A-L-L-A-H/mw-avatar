@@ -1,0 +1,214 @@
+{
+  "schema_version": "1.0.0",
+  "plan_id": "av-roadmap-next",
+  "wave_id": "W1",
+  "title": "Release readiness hardening",
+  "tasks": [
+    {
+      "urn": "urn:mw:work:local/repo:av-roadmap-next:W1/T01",
+      "code": "T01",
+      "kind": "task",
+      "title": "Align CI Go version and Docker workspace manifest",
+      "lifecycle": {
+        "status": "done",
+        "delivery_stage": "verified_dev",
+        "model_tier": "fast",
+        "risk_tier": "R1",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          ".github/workflows/ci.yml",
+          "Dockerfile"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": []
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/av-roadmap-next/specs/W1.md"
+        ],
+        "adr_files": [
+          ".plan/av-roadmap-next/ADR-001-av-roadmap-next.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -n \"go-version: '1.26.0'\" .github/workflows/ci.yml; grep -n 'apps/radar/cmd/radar-desktop/frontend/package.json' Dockerfile",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "Existing CI workflow still runs bun, go and docker jobs"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T01",
+        "evidence_ref": ".plan/av-roadmap-next/evidence/T01.proof.json"
+      }
+    },
+    {
+      "urn": "urn:mw:work:local/repo:av-roadmap-next:W1/T02",
+      "code": "T02",
+      "kind": "task",
+      "title": "Fix doctor encryption key reporting",
+      "lifecycle": {
+        "status": "done",
+        "delivery_stage": "verified_dev",
+        "model_tier": "standard",
+        "risk_tier": "R2",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          "apps/radar/cmd/radar/doctor.go",
+          "apps/radar/cmd/radar/doctor_test.go"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": []
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/av-roadmap-next/specs/W1.md"
+        ],
+        "adr_files": [
+          ".plan/av-roadmap-next/ADR-001-av-roadmap-next.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "cd apps/radar; go test ./cmd/radar",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "Doctor test covers env key and key file paths"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T02",
+        "evidence_ref": ".plan/av-roadmap-next/evidence/T02.proof.json"
+      }
+    },
+    {
+      "urn": "urn:mw:work:local/repo:av-roadmap-next:W1/T03",
+      "code": "T03",
+      "kind": "task",
+      "title": "Replace migration v1 placeholder checksum",
+      "lifecycle": {
+        "status": "done",
+        "delivery_stage": "verified_dev",
+        "model_tier": "standard",
+        "risk_tier": "R2",
+        "attempts": 2
+      },
+      "governance": {
+        "owner_files": [
+          "apps/radar/internal/storage/sqlite/db.go",
+          "apps/radar/internal/storage/sqlite/db_test.go"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": []
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/av-roadmap-next/specs/W1.md"
+        ],
+        "adr_files": [
+          ".plan/av-roadmap-next/ADR-001-av-roadmap-next.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "cd apps/radar; go test ./internal/storage/sqlite",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "Existing database with old checksum still opens"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T03"
+      }
+    },
+    {
+      "urn": "urn:mw:work:local/repo:av-roadmap-next:W1/T04",
+      "code": "T04",
+      "kind": "task",
+      "title": "Make CI verify command PowerShell-safe",
+      "lifecycle": {
+        "status": "done",
+        "delivery_stage": "verified_dev",
+        "model_tier": "fast",
+        "risk_tier": "R1",
+        "attempts": 0
+      },
+      "governance": {
+        "owner_files": [
+          ".plan/av-roadmap-next/specs/W1.md"
+        ],
+        "owner_globs": [],
+        "invariants": [],
+        "do_not": [
+          "Never modify files outside owner_files/owner_globs"
+        ]
+      },
+      "graph": {
+        "depends_on": []
+      },
+      "knowledge": {
+        "spec_files": [
+          ".plan/av-roadmap-next/specs/W1.md"
+        ],
+        "adr_files": [
+          ".plan/av-roadmap-next/ADR-001-av-roadmap-next.md"
+        ],
+        "invariant_urns": [],
+        "doc_urns": []
+      },
+      "verification": {
+        "commands": [
+          {
+            "cmd": "grep -n 'Select-String' .plan/av-roadmap-next/specs/W1.md",
+            "expected_exit_code": 0
+          }
+        ],
+        "acceptance_criteria": [
+          "W1 verify commands avoid unsupported && chaining on Windows PowerShell"
+        ]
+      },
+      "projections": {
+        "taskos_code": "T04",
+        "evidence_ref": ".plan/av-roadmap-next/evidence/T04.proof.json"
+      }
+    }
+  ]
+}

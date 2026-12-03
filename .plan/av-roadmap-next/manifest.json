@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0.0",
+  "plan_id": "av-roadmap-next",
+  "title": "RADAR Next Software Work",
+  "repo": {
+    "org": "local",
+    "name": "repo",
+    "target_branch": "main"
+  },
+  "adr_file": ".plan/av-roadmap-next/ADR-001-av-roadmap-next.md",
+  "execution_policy": {
+    "max_attempts_per_task": 3,
+    "default_model_tier": "fast",
+    "escalation_chain": [
+      "fast",
+      "standard",
+      "deep",
+      "human"
+    ],
+    "require_clean_scope": true,
+    "auto_commit": false
+  },
+  "projections": {
+    "github_fold_mode": "wave",
+    "taskos_project": "av-roadmap-next",
+    "orm_project_code": "av-roadmap-next"
+  },
+  "waves": [
+    {
+      "id": "W0",
+      "title": "Wave 0",
+      "wave_file": ".plan/av-roadmap-next/waves/W0.json",
+      "depends_on": []
+    },
+    {
+      "id": "W1",
+      "title": "Release readiness hardening",
+      "wave_file": ".plan/av-roadmap-next/waves/W1.json",
+      "spec_file": ".plan/av-roadmap-next/specs/W1.md",
+      "depends_on": []
+    },
+    {
+      "id": "W2",
+      "title": "AV-030 governance operator UI",
+      "wave_file": ".plan/av-roadmap-next/waves/W2.json",
+      "spec_file": ".plan/av-roadmap-next/specs/W2.md",
+      "depends_on": [
+        "W1"
+      ]
+    },
+    {
+      "id": "W3",
+      "title": "Multi-site and classification UI",
+      "wave_file": ".plan/av-roadmap-next/waves/W3.json",
+      "spec_file": ".plan/av-roadmap-next/specs/W3.md",
+      "depends_on": [
+        "W2"
+      ]
+    },
+    {
+      "id": "W4",
+      "title": "CALO web-to-daemon bridge",
+      "wave_file": ".plan/av-roadmap-next/waves/W4.json",
+      "spec_file": ".plan/av-roadmap-next/specs/W4.md",
+      "depends_on": [
+        "W3"
+      ]
+    },
+    {
+      "id": "W5",
+      "title": "E-ISP scheduler and notifications",
+      "wave_file": ".plan/av-roadmap-next/waves/W5.json",
+      "spec_file": ".plan/av-roadmap-next/specs/W5.md",
+      "depends_on": [
+        "W4"
+      ]
+    }
+  ],
+  "documents": []
+}

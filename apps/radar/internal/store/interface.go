@@ -12,6 +12,10 @@ type Store interface {
 	IsSeededDemo() bool
 	LastPersistError() error
 
+	// Ping reports whether the backing store is reachable. It is used by the readiness
+	// endpoint so a broken database cannot masquerade as healthy.
+	Ping() error
+
 	// Setup & superuser (legacy, for backward compatibility)
 	SetupStatus() (state model.SetupState, hasSuperuser bool, superuserName string)
 	CompleteSetup(username, email, password string, initialRouter *model.RouterProfile) error

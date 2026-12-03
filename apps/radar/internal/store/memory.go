@@ -78,6 +78,12 @@ func (s *MemoryStore) DataFile() string {
 	return s.dataFile
 }
 
+// Ping reports the in-memory store as available. Persistence failures are surfaced through
+// LastPersistError instead of failing readiness, because the daemon can still serve reads.
+func (s *MemoryStore) Ping() error {
+	return nil
+}
+
 // IsSeededDemo reports whether current observations include demo workshop seed data.
 func (s *MemoryStore) IsSeededDemo() bool {
 	s.mu.RLock()

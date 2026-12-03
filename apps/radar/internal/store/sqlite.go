@@ -160,6 +160,18 @@ func (s *SQLiteStore) DataFile() string {
 	return s.dbPath
 }
 
+// Ping verifies that the database connection is alive. A nil database is treated as
+// unavailable so the readiness probe fails closed.
+func (s *SQLiteStore) Ping() error {
+	s.mu.RLock()
+	db := s.db
+	s.mu.RUnlock()
+	if db == nil {
+		return errors.New("database connection is not initialized")
+	}
+	return db.Ping()
+}
+
 // IsSeededDemo reports whether current observations include demo workshop seed data.
 func (s *SQLiteStore) IsSeededDemo() bool {
 	s.mu.RLock()
