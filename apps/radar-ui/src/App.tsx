@@ -71,6 +71,30 @@ interface Router {
   lastCheckOK: boolean
 }
 
+interface AuditLogEntry {
+  id: string
+  timestamp: string
+  actorUsername: string
+  action: string
+  targetType: string
+  targetId?: string
+  details?: string
+}
+
+interface PrivacyNotice {
+  notice: Record<string, unknown>
+  retentionPolicy: Record<string, unknown>
+}
+
+interface BackupVerifyResult {
+  status: string
+  sha256: string
+  devices: number
+  observations: number
+  routers: number
+  users: number
+}
+
 const tokenKey = 'radar_token'
 
 function fmtBytes(n: number): string {
@@ -117,11 +141,26 @@ export default function App() {
   )
   const [exporting, setExporting] = useState('')
 
+  // AV-030 governance state
+  const [governanceTab, setGovernanceTab] = useState(false)
+  const [retention, setRetention] = useState<Record<string, number>>({
+    observationDays: 0,
+    trafficBucketDays: 0,
+    deviceSessionDays: 0,
+    auditLogDays: 0,
+    edgeSyncHistoryDays: 0,
+    edgeSpoolSentDays: 0,
+  })
+  const [auditEntries, setAuditEntries] = useState<AuditLogEntry[]>([])
+  const [privacy, setPrivacy] = useState<PrivacyNotice | null>(null)
+  const [backupResult, setBackupResult] = useState<string>('')
+  const [governanceBusy, setGovernanceBusy] = useState(false)
+
   const api = useCallback(
     async (path: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers || {})
       headers.set('Accept', 'application/json')
-      if (init.body) headers.set('Content-Type', 'application/json')
+      if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
       if (token) headers.set('Authorization', `Bearer ${token}`)
       const res = await fetch(path, { ...init, headers })
       const data = await res.json().catch(() => ({}))
@@ -255,6 +294,80 @@ export default function App() {
     localStorage.removeItem(tokenKey)
     setToken('')
     setScreen('login')
+  }
+
+  const loadGovernance = useCallback(async () => {
+    setGovernanceBusy(true)
+    try {
+      const [retRes, auditRes, privacyRes] = await Promise.all([
+        api('/api/v1/retention'),
+        api('/api/v1/audit?limit=50'),
+        api('/api/v1/privacy'),
+      ])
+      const p = ((retRes as { policy?: Record<string, unknown> }).policy || {}) as Record<string, number>
+      setRetention({
+        observationDays: Number(p.observationDays || 0),
+        trafficBucketDays: Number(p.trafficBucketDays || 0),
+        deviceSessionDays: Number(p.deviceSessionDays || 0),
+        auditLogDays: Number(p.auditLogDays || 0),
+        edgeSyncHistoryDays: Number(p.edgeSyncHistoryDays || 0),
+        edgeSpoolSentDays: Number(p.edgeSpoolSentDays || 0),
+      })
+      setAuditEntries(((auditRes as { entries?: AuditLogEntry[] }).entries) || [])
+      setPrivacy(privacyRes as PrivacyNotice)
+      setError('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat governance')
+    } finally {
+      setGovernanceBusy(false)
+    }
+  }, [api])
+
+  const saveRetention = async () => {
+    setGovernanceBusy(true)
+    setError('')
+    try {
+      await api('/api/v1/retention', {
+        method: 'PUT',
+        body: JSON.stringify(retention),
+      })
+      await loadGovernance()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menyimpan retention')
+    } finally {
+      setGovernanceBusy(false)
+    }
+  }
+
+  const purgeRetention = async () => {
+    setGovernanceBusy(true)
+    setError('')
+    try {
+      const res = (await api('/api/v1/retention/purge', { method: 'POST' })) as { result?: Record<string, number> }
+      const total = Object.values(res.result || {}).reduce((sum, n) => sum + Number(n || 0), 0)
+      setBackupResult(`Purge selesai: ${total} baris dihapus.`)
+      await loadGovernance()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menjalankan purge')
+    } finally {
+      setGovernanceBusy(false)
+    }
+  }
+
+  const verifyBackup = async (file: File) => {
+    setGovernanceBusy(true)
+    setError('')
+    setBackupResult('')
+    try {
+      const form = new FormData()
+      form.append('backup', file)
+      const res = (await api('/api/v1/backup/verify', { method: 'POST', body: form })) as BackupVerifyResult
+      setBackupResult(`${res.status} · SHA256 ${res.sha256.slice(0, 16)}… · ${res.devices} device · ${res.observations} observasi · ${res.routers} router`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Verifikasi backup gagal')
+    } finally {
+      setGovernanceBusy(false)
+    }
   }
 
   // Downloads the server-side report as a file. The report API applies the member's identity
@@ -556,6 +669,101 @@ export default function App() {
                     />
                   )}
                 </div>
+              </div>
+              <AvatarDivider label="GOVERNANCE / RETENTION / AUDIT" />
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                  <span className="mono-label">TATA KELOLA DATA</span>
+                  <AvatarButton
+                    tone="ghost"
+                    onClick={() => {
+                      const next = !governanceTab
+                      setGovernanceTab(next)
+                      if (next) void loadGovernance()
+                    }}
+                  >
+                    {governanceTab ? 'TUTUP' : 'BUKA'}
+                  </AvatarButton>
+                </div>
+                {governanceTab && (
+                  <>
+                    <p className="muted">
+                      Retensi 0 hari berarti disimpan selamanya. Perubahan dan purge hanya dapat
+                      dilakukan oleh Super Admin dan tercatat di audit log.
+                    </p>
+                    <div className="form-grid">
+                      {[
+                        ['observationDays', 'Observasi (hari)'],
+                        ['trafficBucketDays', 'Traffic bucket (hari)'],
+                        ['deviceSessionDays', 'Sesi perangkat (hari)'],
+                        ['auditLogDays', 'Audit log (hari)'],
+                        ['edgeSyncHistoryDays', 'Riwayat edge sync (hari)'],
+                        ['edgeSpoolSentDays', 'Edge spool terkirim (hari)'],
+                      ].map(([key, label]) => (
+                        <div key={key}>
+                          <label htmlFor={`ret-${key}`}>{label}</label>
+                          <input
+                            id={`ret-${key}`}
+                            type="number"
+                            min={0}
+                            value={retention[key]}
+                            onChange={(e) =>
+                              setRetention((prev) => ({
+                                ...prev,
+                                [key]: Math.max(0, Number(e.target.value) || 0),
+                              }))
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="actions" style={{ marginTop: 12 }}>
+                      <AvatarButton tone="merah" onClick={() => void saveRetention()} disabled={governanceBusy}>
+                        SIMPAN RETENSI
+                      </AvatarButton>
+                      <AvatarButton tone="ghost" onClick={() => void purgeRetention()} disabled={governanceBusy}>
+                        JALANKAN PURGE
+                      </AvatarButton>
+                    </div>
+                    <AvatarDivider label="AUDIT LOG" />
+                    {auditEntries.length ? (
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Waktu</th>
+                            <th>Aktor</th>
+                            <th>Aksi</th>
+                            <th>Detail</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {auditEntries.slice(0, 25).map((entry) => (
+                            <tr key={entry.id}>
+                              <td>{new Date(entry.timestamp).toLocaleString()}</td>
+                              <td>{entry.actorUsername}</td>
+                              <td>{entry.action}</td>
+                              <td>{entry.details || entry.targetType}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <AvatarEmptyState kicker="EMPTY" title="Belum ada audit log." description="Aktivitas akan muncul di sini." />
+                    )}
+                    <AvatarDivider label="PRIVACY NOTICE" />
+                    <p className="muted">{String(privacy?.notice?.summary || 'Memuat…')}</p>
+                    <AvatarDivider label="BACKUP VERIFY DRILL" />
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (file) void verifyBackup(file)
+                      }}
+                    />
+                    {backupResult && <p className="muted">{backupResult}</p>}
+                  </>
+                )}
               </div>
               <AvatarDivider label="EXPORT / REPORT WINDOW" />
               <div>
