@@ -242,6 +242,20 @@ type EdgeSyncRecord struct {
 	DeviceCount      int       `json:"deviceCount"`
 }
 
+// EdgeSpoolEntry represents a spooled batch waiting to be forwarded to a central RADAR server.
+type EdgeSpoolEntry struct {
+	ID           string    `json:"id"`
+	BatchID      string    `json:"batchId"`
+	SiteID       string    `json:"siteId,omitempty"`
+	RouterID     string    `json:"routerId,omitempty"`
+	Payload      []byte    `json:"payload"`
+	CreatedAt    time.Time `json:"createdAt"`
+	AttemptCount int       `json:"attemptCount"`
+	NextAttempt  time.Time `json:"nextAttempt"`
+	LastError    string    `json:"lastError,omitempty"`
+	Status       string    `json:"status"` // "pending", "sent", "poisoned"
+}
+
 type StateSnapshot struct {
 	Version           string            `json:"version"`
 	SavedAt           time.Time         `json:"savedAt"`
@@ -525,4 +539,29 @@ type FlowTemplate struct {
 	Fields     string    `json:"fields"` // JSON array of field types
 	ObservedAt time.Time `json:"observedAt"`
 	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// RetentionPolicy defines age-based retention limits in days (0 = keep forever).
+type RetentionPolicy struct {
+	ObservationDays     int        `json:"observationDays"`
+	TrafficBucketDays   int        `json:"trafficBucketDays"`
+	DeviceSessionDays   int        `json:"deviceSessionDays"`
+	AuditLogDays        int        `json:"auditLogDays"`
+	EdgeSyncHistoryDays int        `json:"edgeSyncHistoryDays"`
+	EdgeSpoolSentDays   int        `json:"edgeSpoolSentDays"`
+	UpdatedAt           *time.Time `json:"updatedAt,omitempty"`
+	UpdatedBy           string     `json:"updatedBy,omitempty"`
+}
+
+// RetentionPurgeResult summarizes records removed during a retention enforcement pass.
+type RetentionPurgeResult struct {
+	ExecutedAt            time.Time `json:"executedAt"`
+	ObservationsDeleted   int       `json:"observationsDeleted"`
+	TrafficBucketsDeleted int       `json:"trafficBucketsDeleted"`
+	DeviceSessionsDeleted int       `json:"deviceSessionsDeleted"`
+	AuditLogsDeleted      int       `json:"auditLogsDeleted"`
+	EdgeSyncDeleted       int       `json:"edgeSyncDeleted"`
+	EdgeSpoolDeleted      int       `json:"edgeSpoolDeleted"`
+	FlowRecordsDeleted    int       `json:"flowRecordsDeleted"`
+	SyslogEventsDeleted   int       `json:"syslogEventsDeleted"`
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"runtime"
 	"strings"
 	"time"
@@ -94,6 +95,29 @@ func runDoctor(args []string) error {
 	} else {
 		b := backups[0]
 		fmt.Printf("  Latest: %s (%d bytes) — %s\n", b.CreatedAt.Format(time.RFC3339), b.SizeBytes, b.Description)
+	}
+
+	// 8. Retention & Governance (AV-030)
+	policy, _ := st.GetRetentionPolicy()
+	fmt.Println("\n--- Retention Policy ---")
+	fmt.Printf("  Observations: %dd | Buckets: %dd | Sessions: %dd | Audit: %dd | EdgeSync: %dd | EdgeSpool: %dd (0=forever)\n",
+		policy.ObservationDays, policy.TrafficBucketDays, policy.DeviceSessionDays,
+		policy.AuditLogDays, policy.EdgeSyncHistoryDays, policy.EdgeSpoolSentDays)
+
+	auditEntries, _ := st.GetAuditLog(5, 0)
+	fmt.Println("\n--- Audit Log ---")
+	fmt.Printf("  Recent entries: %d\n", len(auditEntries))
+	if len(auditEntries) > 0 {
+		fmt.Printf("  Latest: %s %s by %s\n", auditEntries[0].Timestamp.Format(time.RFC3339), auditEntries[0].Action, auditEntries[0].ActorUsername)
+	}
+
+	// 9. Release Security Posture Checks
+	fmt.Println("\n--- Security Posture ---")
+	credKeySet := strings.TrimSpace(os.Getenv("RADAR_CREDENTIAL_KEY")) != "" || strings.TrimSpace(os.Getenv("RADAR_SECRET_KEY")) != ""
+	fmt.Printf("  Credential encryption key env: %s\n", map[bool]string{true: "configured", false: "not set in env (check keystore/config)"}[credKeySet])
+	fmt.Printf("  Bootstrap completed:           %v\n", setupState.Completed && hasSuperuser)
+	if info, statErr := os.Stat(st.DataFile()); statErr == nil {
+		fmt.Printf("  DB file mode:                  %s\n", info.Mode().Perm().String())
 	}
 
 	return nil

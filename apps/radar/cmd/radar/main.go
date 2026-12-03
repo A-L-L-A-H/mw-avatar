@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/avatar-workshop/radar/internal/classifier"
+	"github.com/avatar-workshop/radar/internal/edge"
 	"github.com/avatar-workshop/radar/internal/engine"
 	"github.com/avatar-workshop/radar/internal/mikrotik"
 	"github.com/avatar-workshop/radar/internal/model"
@@ -57,6 +58,8 @@ func main() {
 		err = runBackup(os.Args[2:])
 	case "restore":
 		err = runRestore(os.Args[2:])
+	case "restore-drill":
+		err = runRestoreDrill(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Printf("radar %s (AVATAR Independent Systems Workshop)\n", model.Version)
 		return
@@ -144,6 +147,21 @@ func runServe(args []string) error {
 	}
 
 	setupState, hasSuperuser, _ := st.SetupStatus()
+
+	// Start edge forwarder when RADAR_EDGE_ENDPOINT is configured (AV-028)
+	var edgeForwarder *edge.EdgeForwarder
+	if edgeEndpoint := strings.TrimSpace(os.Getenv("RADAR_EDGE_ENDPOINT")); edgeEndpoint != "" {
+		edgeCfg := edge.LoadEdgeForwarderConfigFromEnv()
+		ef, err := edge.NewEdgeForwarder(edgeCfg, st)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "edge forwarder: init failed: %v\n", err)
+		} else {
+			edgeForwarder = ef
+			edgeForwarder.Start(ctx)
+			fmt.Printf("edge forwarder: started -> %s (site=%s router=%s)\n", edgeEndpoint, edgeCfg.SiteID, edgeCfg.RouterID)
+		}
+	}
+
 	errCh := make(chan error, 1)
 	go func() {
 		mode := "onboarding-pending"
@@ -161,8 +179,14 @@ func runServe(args []string) error {
 
 	select {
 	case err := <-errCh:
+		if edgeForwarder != nil {
+			edgeForwarder.Stop()
+		}
 		return err
 	case <-ctx.Done():
+		if edgeForwarder != nil {
+			edgeForwarder.Stop()
+		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		return httpServer.Shutdown(shutdownCtx)
@@ -369,6 +393,18 @@ func startRouterPoller(ctx context.Context, st *store.SQLiteStore, fallbackInter
 		case <-retentionTicker.C:
 			enforceFlowRetention(st)
 			enforceSyslogRetention(st)
+			if res, err := st.EnforceRetention(time.Now().UTC()); err != nil {
+				fmt.Printf("retention: enforcement failed: %v\n", err)
+			} else if res.ObservationsDeleted+res.TrafficBucketsDeleted+res.DeviceSessionsDeleted+res.AuditLogsDeleted+res.EdgeSyncDeleted+res.EdgeSpoolDeleted > 0 {
+				_ = st.WriteAuditLog(&model.AuditLogEntry{
+					ActorUsername: "system",
+					Action:        "retention.scheduled_purge",
+					TargetType:    "database",
+					Details: fmt.Sprintf("obs=%d buckets=%d sessions=%d audit=%d edgeSync=%d edgeSpool=%d",
+						res.ObservationsDeleted, res.TrafficBucketsDeleted, res.DeviceSessionsDeleted,
+						res.AuditLogsDeleted, res.EdgeSyncDeleted, res.EdgeSpoolDeleted),
+				})
+			}
 		}
 	}
 }
@@ -879,6 +915,57 @@ func runRestore(args []string) error {
 	return nil
 }
 
+// runRestoreDrill verifies a backup file's SHA256 (if given), schema, and restores it
+// into an isolated in-memory SQLite store without modifying any production database.
+func runRestoreDrill(args []string) error {
+	fs := flag.NewFlagSet("restore-drill", flag.ContinueOnError)
+	input := fs.String("input", "", "backup JSON file to verify (required)")
+	expectedSHA := fs.String("sha256", "", "optional expected SHA256 hex digest")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*input) == "" {
+		return errors.New("--input is required for restore-drill")
+	}
+
+	raw, err := os.ReadFile(*input)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(raw)
+	actualSHA := hex.EncodeToString(sum[:])
+	if strings.TrimSpace(*expectedSHA) != "" && !strings.EqualFold(actualSHA, strings.TrimSpace(*expectedSHA)) {
+		return fmt.Errorf("SHA256 mismatch: expected %s, got %s", *expectedSHA, actualSHA)
+	}
+
+	var snap model.StateSnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		return fmt.Errorf("invalid backup JSON: %w", err)
+	}
+
+	drillDir, err := os.MkdirTemp("", "radar-restore-drill-*")
+	if err != nil {
+		return fmt.Errorf("create drill temp dir: %w", err)
+	}
+	defer os.RemoveAll(drillDir)
+
+	drillStore, err := store.NewSQLiteStore(drillDir+string(os.PathSeparator)+"drill.db", false)
+	if err != nil {
+		return fmt.Errorf("init isolated drill store: %w", err)
+	}
+	defer drillStore.Close()
+
+	if err := drillStore.ImportFullSnapshot(snap); err != nil {
+		return fmt.Errorf("restore drill failed: %w", err)
+	}
+
+	devices, obs := drillStore.Snapshot()
+	routers := drillStore.ListRouters()
+	fmt.Printf("RADAR restore-drill PASSED: sha256=%s version=%s devices=%d observations=%d routers=%d users=%d\n",
+		actualSHA, snap.Version, len(devices), len(obs), len(routers), len(snap.Users))
+	return nil
+}
+
 func printUsage() {
 	fmt.Println(`RADAR — MikroTik-First Network Analytics Engine (Go)
 
@@ -891,6 +978,7 @@ Usage:
   radar report         [--data ./data/radar.db] [--format markdown|json|csv]
   radar backup         --data ./data/radar.db [--output backup.json] [--description "..."]
   radar restore        --data ./data/radar.db --input backup.json
+  radar restore-drill  --input backup.json [--sha256 <hex>]
   radar doctor         --data ./data/radar.db
   radar version`)
 }

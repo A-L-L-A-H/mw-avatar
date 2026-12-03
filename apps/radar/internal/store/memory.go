@@ -31,6 +31,8 @@ type MemoryStore struct {
 	devices         map[string]model.Device
 	observations    []model.Observation
 	edgeSyncHistory map[string]model.EdgeSyncRecord
+	edgeSpool       map[string]model.EdgeSpoolEntry // key = entry.ID
+	retentionPolicy model.RetentionPolicy
 	lastPersistErr  error
 }
 
@@ -63,6 +65,8 @@ func New(dataFile string, seedDemo bool) (*MemoryStore, error) {
 		s.observations = append(s.observations, observations...)
 		s.seededDemo = true
 	}
+
+	s.edgeSpool = make(map[string]model.EdgeSpoolEntry)
 
 	return s, nil
 }
@@ -888,6 +892,166 @@ func (s *MemoryStore) IngestEdgeSyncBatch(batch model.EdgeSyncBatch) (bool, int,
 		return false, 0, 0, err
 	}
 	return false, len(newObservations), len(batch.Devices), nil
+}
+
+// GetPendingEdgeSpool returns up to `limit` pending batches whose next_attempt <= now.
+func (s *MemoryStore) GetPendingEdgeSpool(limit int) ([]model.EdgeSpoolEntry, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if limit <= 0 {
+		limit = 10
+	}
+	now := time.Now().UTC()
+	var entries []model.EdgeSpoolEntry
+	for _, e := range s.edgeSpool {
+		if e.Status == "pending" && !e.NextAttempt.After(now) {
+			entries = append(entries, e)
+			if len(entries) >= limit {
+				break
+			}
+		}
+	}
+	return entries, nil
+}
+
+// InsertEdgeSpool adds a new batch to the durable edge spool.
+func (s *MemoryStore) InsertEdgeSpool(entry model.EdgeSpoolEntry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if entry.ID == "" {
+		entry.ID = fmt.Sprintf("spool-%d", time.Now().UTC().UnixNano())
+	}
+	if entry.CreatedAt.IsZero() {
+		entry.CreatedAt = time.Now().UTC()
+	}
+	if entry.NextAttempt.IsZero() {
+		entry.NextAttempt = time.Now().UTC()
+	}
+	if entry.Status == "" {
+		entry.Status = "pending"
+	}
+
+	s.edgeSpool[entry.ID] = entry
+	return s.persistLocked()
+}
+
+// MarkEdgeSpoolSent marks a spooled batch as delivered.
+func (s *MemoryStore) MarkEdgeSpoolSent(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if e, ok := s.edgeSpool[id]; ok {
+		e.Status = "sent"
+		e.LastError = ""
+		s.edgeSpool[id] = e
+	}
+	return s.persistLocked()
+}
+
+// UpdateEdgeSpoolAttempt records a failed attempt and schedules the next retry.
+func (s *MemoryStore) UpdateEdgeSpoolAttempt(id string, attempt int, nextAttempt time.Time, lastError string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if e, ok := s.edgeSpool[id]; ok {
+		e.AttemptCount = attempt
+		e.NextAttempt = nextAttempt
+		e.LastError = lastError
+		s.edgeSpool[id] = e
+	}
+	return s.persistLocked()
+}
+
+// PoisonEdgeSpool marks a batch as permanently failed (non-retriable).
+func (s *MemoryStore) PoisonEdgeSpool(id string, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if e, ok := s.edgeSpool[id]; ok {
+		e.Status = "poisoned"
+		e.LastError = reason
+		s.edgeSpool[id] = e
+	}
+	return s.persistLocked()
+}
+
+// GetRetentionPolicy returns the configured retention policy.
+func (s *MemoryStore) GetRetentionPolicy() (model.RetentionPolicy, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.retentionPolicy, nil
+}
+
+// SaveRetentionPolicy saves the retention policy.
+func (s *MemoryStore) SaveRetentionPolicy(policy model.RetentionPolicy) error {
+	if policy.ObservationDays < 0 || policy.TrafficBucketDays < 0 ||
+		policy.DeviceSessionDays < 0 || policy.AuditLogDays < 0 ||
+		policy.EdgeSyncHistoryDays < 0 || policy.EdgeSpoolSentDays < 0 {
+		return fmt.Errorf("retention days must be >= 0")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if policy.UpdatedAt == nil {
+		policy.UpdatedAt = &now
+	}
+	s.retentionPolicy = policy
+	return s.persistLocked()
+}
+
+// EnforceRetention deletes expired records from the in-memory store.
+func (s *MemoryStore) EnforceRetention(now time.Time) (model.RetentionPurgeResult, error) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	res := model.RetentionPurgeResult{ExecutedAt: now}
+	p := s.retentionPolicy
+
+	if p.ObservationDays > 0 {
+		cutoff := now.AddDate(0, 0, -p.ObservationDays)
+		kept := s.observations[:0]
+		for _, o := range s.observations {
+			if o.Timestamp.Before(cutoff) {
+				res.ObservationsDeleted++
+			} else {
+				kept = append(kept, o)
+			}
+		}
+		s.observations = kept
+	}
+
+	if p.EdgeSyncHistoryDays > 0 {
+		cutoff := now.AddDate(0, 0, -p.EdgeSyncHistoryDays)
+		for k, v := range s.edgeSyncHistory {
+			if v.ReceivedAt.Before(cutoff) {
+				delete(s.edgeSyncHistory, k)
+				res.EdgeSyncDeleted++
+			}
+		}
+	}
+
+	if p.EdgeSpoolSentDays > 0 {
+		cutoff := now.AddDate(0, 0, -p.EdgeSpoolSentDays)
+		for k, v := range s.edgeSpool {
+			if (v.Status == "sent" || v.Status == "poisoned") && v.CreatedAt.Before(cutoff) {
+				delete(s.edgeSpool, k)
+				res.EdgeSpoolDeleted++
+			}
+		}
+	}
+
+	if err := s.persistLocked(); err != nil {
+		return res, err
+	}
+	return res, nil
 }
 
 // AV-025 classification sources are not persisted by the in-memory store; the classifier

@@ -769,6 +769,37 @@ func (s *SQLiteStore) loadFromDB() error {
 	return nil
 }
 
+// reloadObservationsLocked refreshes the in-memory observations cache from the database.
+// Called after retention purges to keep the cache consistent with the persisted state.
+// Must be called with s.mu held.
+func (s *SQLiteStore) reloadObservationsLocked() error {
+	s.observations = s.observations[:0]
+
+	rows, err := s.db.Query(`
+		SELECT id, timestamp, source_ip, device_id, device_label, domain, category,
+		       matched_rule, protocol, port, rx_bytes, tx_bytes, signal_type, router
+		FROM observations
+		ORDER BY timestamp DESC
+		LIMIT ?
+	`, maxStoredObservations)
+	if err != nil {
+		return fmt.Errorf("reload observations: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var o model.Observation
+		if err := rows.Scan(
+			&o.ID, &o.Timestamp, &o.SourceIP, &o.DeviceID, &o.DeviceLabel,
+			&o.Domain, &o.Category, &o.MatchedRule, &o.Protocol, &o.Port,
+			&o.RxBytes, &o.TxBytes, &o.SignalType, &o.Router,
+		); err != nil {
+			return fmt.Errorf("scan observation: %w", err)
+		}
+		s.observations = append(s.observations, o)
+	}
+	return nil
+}
+
 func (s *SQLiteStore) upsertSuperuserLocked(su *model.SuperuserRecord) error {
 	_, err := s.db.Exec(`
 		INSERT INTO superusers (username, email, password_hash, created_at, updated_at)

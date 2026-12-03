@@ -104,8 +104,15 @@ func NewHandler(st store.Store) *Handler {
 
 	// AV-022: Backup/Restore (admin+ for backup, superadmin for restore)
 	h.mux.HandleFunc("/api/v1/backup", h.handleBackup)
+	h.mux.HandleFunc("/api/v1/backup/verify", h.handleBackupVerify)
 	h.mux.HandleFunc("/api/v1/restore", h.handleRestore)
 	h.mux.HandleFunc("/api/v1/backups", h.handleListBackups)
+
+	// AV-030: Retention, export governance, audit review, and privacy notice
+	h.mux.HandleFunc("/api/v1/retention", h.handleRetention)
+	h.mux.HandleFunc("/api/v1/retention/purge", h.handleRetentionPurge)
+	h.mux.HandleFunc("/api/v1/audit", h.handleAudit)
+	h.mux.HandleFunc("/api/v1/privacy", h.handlePrivacy)
 
 	return h
 }
@@ -317,10 +324,12 @@ func (h *Handler) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	// Verify user credentials from users table (RBAC)
 	user, err := h.store.GetUserByUsername(req.Username)
 	if err != nil || user == nil {
+		h.recordAudit(r, strings.TrimSpace(req.Username), "auth.login_failed", "session", "", "unknown username")
 		writeError(w, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
 	if !h.store.VerifyUserPassword(req.Username, req.Password) {
+		h.recordAudit(r, user.Username, "auth.login_failed", "session", "", "invalid password")
 		writeError(w, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
@@ -329,6 +338,7 @@ func (h *Handler) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to issue session token")
 		return
 	}
+	h.recordAudit(r, user.Username, "auth.login", "session", "", fmt.Sprintf("role=%s", user.Role))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token":   token,
 		"session": claims,
@@ -796,6 +806,7 @@ func (h *Handler) handleReport(w http.ResponseWriter, r *http.Request) {
 	if ext := reportFileExt(format); ext != "" {
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="radar-report-%s.%s"`, time.Now().UTC().Format("20060102-1504"), ext))
 	}
+	h.recordAudit(r, claims.Username, "report.export", "report", "", fmt.Sprintf("format=%s role=%s tz=%s", strings.ToLower(strings.TrimSpace(format)), claims.Role, loc.String()))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(body))
 }
@@ -1374,7 +1385,8 @@ func (h *Handler) handleBackup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Require admin+ for backup
-	if _, ok := h.requireAuthForAdminPlus(w, r); !ok {
+	claims, ok := h.requireAuthForAdminPlus(w, r)
+	if !ok {
 		return
 	}
 
@@ -1421,6 +1433,8 @@ func (h *Handler) handleBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+
+	h.recordAudit(r, claims.Username, "backup.create", "backup", bm.ID, fmt.Sprintf("bytes=%d sha256=%s", bm.SizeBytes, sha256Str))
 
 	// Return the backup file
 	w.Header().Set("Content-Type", "application/json")

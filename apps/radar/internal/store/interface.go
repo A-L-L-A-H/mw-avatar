@@ -90,6 +90,13 @@ type Store interface {
 	// Edge synchronization replay protection (AV-028)
 	IngestEdgeSyncBatch(batch model.EdgeSyncBatch) (alreadyProcessed bool, observationsIngested, devicesIngested int, err error)
 
+	// Edge spool for durable outbound forwarding (AV-028)
+	GetPendingEdgeSpool(limit int) ([]model.EdgeSpoolEntry, error)
+	InsertEdgeSpool(entry model.EdgeSpoolEntry) error
+	MarkEdgeSpoolSent(id string) error
+	UpdateEdgeSpoolAttempt(id string, attempt int, nextAttempt time.Time, lastError string) error
+	PoisonEdgeSpool(id string, reason string) error
+
 	// Classification Sources (AV-025)
 	UpsertClassificationSource(source model.ClassificationSource) error
 	ListClassificationSources(includeDisabled bool) ([]model.ClassificationSource, error)
@@ -98,6 +105,11 @@ type Store interface {
 	UpsertClassificationRule(rule model.ClassificationRule) error
 	DeleteClassificationRule(id string) (bool, error)
 	ActiveClassificationRules(now time.Time) ([]model.ClassificationRule, error)
+
+	// Retention & Governance (AV-030)
+	GetRetentionPolicy() (model.RetentionPolicy, error)
+	SaveRetentionPolicy(policy model.RetentionPolicy) error
+	EnforceRetention(now time.Time) (model.RetentionPurgeResult, error)
 
 	Close() error
 }

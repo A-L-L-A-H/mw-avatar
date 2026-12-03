@@ -508,6 +508,53 @@ DROP TABLE IF EXISTS users;
 		`,
 			Checksum: "v11-edge-sync-replay-protection",
 		},
+		{
+			Version:     12,
+			Description: "Edge spool for durable outbound forwarding (AV-028)",
+			Up: `
+		CREATE TABLE IF NOT EXISTS edge_spool (
+			id TEXT PRIMARY KEY,
+			batch_id TEXT NOT NULL,
+			site_id TEXT NOT NULL DEFAULT '',
+			router_id TEXT NOT NULL DEFAULT '',
+			payload BLOB NOT NULL,
+			created_at DATETIME NOT NULL,
+			attempt_count INTEGER NOT NULL DEFAULT 0,
+			next_attempt DATETIME NOT NULL,
+			last_error TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'poisoned'))
+		);
+		CREATE INDEX IF NOT EXISTS idx_edge_spool_status_next ON edge_spool(status, next_attempt);
+		CREATE INDEX IF NOT EXISTS idx_edge_spool_batch_id ON edge_spool(batch_id);
+		`,
+			Down: `
+		DROP INDEX IF EXISTS idx_edge_spool_status_next;
+		DROP INDEX IF EXISTS idx_edge_spool_batch_id;
+		DROP TABLE IF EXISTS edge_spool;
+		`,
+			Checksum: "v12-edge-spool-durable-forwarding",
+		},
+		{
+			Version:     13,
+			Description: "Retention policy configuration table (AV-030)",
+			Up: `
+		CREATE TABLE IF NOT EXISTS retention_policy (
+			id TEXT PRIMARY KEY,
+			observation_days INTEGER NOT NULL DEFAULT 0,
+			traffic_bucket_days INTEGER NOT NULL DEFAULT 0,
+			device_session_days INTEGER NOT NULL DEFAULT 0,
+			audit_log_days INTEGER NOT NULL DEFAULT 0,
+			edge_sync_history_days INTEGER NOT NULL DEFAULT 0,
+			edge_spool_sent_days INTEGER NOT NULL DEFAULT 0,
+			updated_at DATETIME,
+			updated_by TEXT NOT NULL DEFAULT ''
+		);
+		`,
+			Down: `
+		DROP TABLE IF EXISTS retention_policy;
+		`,
+			Checksum: "v13-retention-policy",
+		},
 	}
 }
 
