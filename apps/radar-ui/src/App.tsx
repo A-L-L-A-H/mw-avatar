@@ -109,6 +109,14 @@ export default function App() {
   const [loginUser, setLoginUser] = useState('')
   const [loginPass, setLoginPass] = useState('')
 
+  // Report export state. Empty from/to mean "no limit"; the server interprets bare dates in tz.
+  const [reportFrom, setReportFrom] = useState('')
+  const [reportTo, setReportTo] = useState('')
+  const [reportTz, setReportTz] = useState(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  )
+  const [exporting, setExporting] = useState('')
+
   const api = useCallback(
     async (path: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers || {})
@@ -247,6 +255,40 @@ export default function App() {
     localStorage.removeItem(tokenKey)
     setToken('')
     setScreen('login')
+  }
+
+  // Downloads the server-side report as a file. The report API applies the member's identity
+  // scope first and the requested range second, so the export can never widen visibility.
+  const handleExport = async (format: 'csv' | 'md' | 'json') => {
+    setError('')
+    setExporting(format)
+    try {
+      const q = new URLSearchParams({ format })
+      if (reportFrom) q.set('from', reportFrom)
+      if (reportTo) q.set('to', reportTo)
+      if (reportTz.trim()) q.set('tz', reportTz.trim())
+      const headers = new Headers()
+      headers.set('Accept', '*/*')
+      if (token) headers.set('Authorization', `Bearer ${token}`)
+      const res = await fetch(`/api/v1/report?${q.toString()}`, { headers })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string }
+        throw new Error(data.error || 'Export gagal')
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `radar-report-${new Date().toISOString().slice(0, 10)}.${format}`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export gagal')
+    } finally {
+      setExporting('')
+    }
   }
 
   const stats = useMemo(() => {
@@ -514,6 +556,71 @@ export default function App() {
                     />
                   )}
                 </div>
+              </div>
+              <AvatarDivider label="EXPORT / REPORT WINDOW" />
+              <div>
+                <span className="mono-label">UNDUH LAPORAN</span>
+                <p className="muted">
+                  Rentang diterapkan setelah scoping akun. Tanggal kosong berarti tanpa batas.
+                  Zona waktu memakai nama IANA (contoh: Asia/Jakarta).
+                </p>
+                <div className="form-grid">
+                  <div>
+                    <label htmlFor="reportFrom">Dari (opsional)</label>
+                    <input
+                      id="reportFrom"
+                      type="date"
+                      value={reportFrom}
+                      onChange={(e) => setReportFrom(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="reportTo">Sampai (opsional)</label>
+                    <input
+                      id="reportTo"
+                      type="date"
+                      value={reportTo}
+                      onChange={(e) => setReportTo(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="reportTz">Zona waktu (IANA)</label>
+                    <input
+                      id="reportTz"
+                      value={reportTz}
+                      onChange={(e) => setReportTz(e.target.value)}
+                      placeholder="Asia/Jakarta"
+                    />
+                  </div>
+                </div>
+                <div className="actions" style={{ marginTop: 12 }}>
+                  <AvatarButton
+                    tone="merah"
+                    onClick={() => void handleExport('csv')}
+                    disabled={exporting !== ''}
+                  >
+                    {exporting === 'csv' ? 'MENYIAPKAN…' : 'EXPORT CSV'}
+                  </AvatarButton>
+                  <AvatarButton
+                    tone="ghost"
+                    onClick={() => void handleExport('md')}
+                    disabled={exporting !== ''}
+                  >
+                    {exporting === 'md' ? 'MENYIAPKAN…' : 'EXPORT MARKDOWN'}
+                  </AvatarButton>
+                  <AvatarButton
+                    tone="ghost"
+                    onClick={() => void handleExport('json')}
+                    disabled={exporting !== ''}
+                  >
+                    {exporting === 'json' ? 'MENYIAPKAN…' : 'EXPORT JSON'}
+                  </AvatarButton>
+                </div>
+                {error && (
+                  <AvatarNotice tone="alert" title="ALERT · EXPORT GAGAL">
+                    <p>{error}</p>
+                  </AvatarNotice>
+                )}
               </div>
             </AvatarInstrumentBay>
           </>

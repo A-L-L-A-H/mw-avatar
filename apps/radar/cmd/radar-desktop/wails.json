@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "RADAR Desktop",
+  "outputfilename": "radar-desktop",
+  "frontend:install": "bun install",
+  "frontend:build": "bun run build",
+  "frontend:dev:watcher": "bun run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "AVATAR Independent Systems Workshop",
+    "email": "dev@moonwitness.local"
+  },
+  "info": {
+    "companyName": "AVATAR",
+    "productName": "RADAR Desktop",
+    "productVersion": "0.2.0",
+    "copyright": "© 2026 AVATAR Independent Systems Workshop"
+  }
+}
