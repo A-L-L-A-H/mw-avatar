@@ -36,6 +36,8 @@ services:
     depends_on:
       radar:
         condition: service_healthy
+    networks:
+      - avatar-net
 
   # RADAR Daemon (Go 1.26)
   radar:
@@ -52,18 +54,24 @@ services:
       RADAR_DATA_FILE: /app/data/radar.db
       RADAR_ENCRYPTION_KEY_FILE: /app/data/radar.db.key
       # Set these via .env for production:
-      # RADAR_ENCRYPTION_KEY: ${RADAR_ENCRYPTION_KEY:-}
-      # RADAR_SESSION_SECRET: ${RADAR_SESSION_SECRET:-}
+      RADAR_ENCRYPTION_KEY: ${RADAR_ENCRYPTION_KEY:-}
+      RADAR_SESSION_SECRET: ${RADAR_SESSION_SECRET:-}
       # Optional: polling interval override (default 60s)
       RADAR_POLL_INTERVAL_SECONDS: ${RADAR_POLL_INTERVAL_SECONDS:-60}
     volumes:
       - radar-data:/app/data
+    networks:
+      - avatar-net
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8787/api/v1/health"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
+
+networks:
+  avatar-net:
+    driver: bridge
 
 volumes:
   radar-data:

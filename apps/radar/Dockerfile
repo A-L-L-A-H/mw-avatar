@@ -1,33 +1,30 @@
 # syntax=docker/dockerfile:1
-# Multi-stage build for RADAR daemon (Go 1.26) using Bun base for consistency.
+# Multi-stage build for RADAR daemon (Go 1.26)
 
-FROM oven/bun:1-alpine AS builder
-WORKDIR /app
+FROM golang:1.26-alpine AS builder
+WORKDIR /src
 
-# Install Go
-RUN apk add --no-cache go=1.26.0-r0
+RUN apk add --no-cache gcc musl-dev
 
-# Copy go modules first for caching
-COPY apps/radar/go.mod apps/radar/go.sum ./apps/radar/
-WORKDIR /app/apps/radar
+# Copy go modules first for layer caching
+COPY apps/radar/go.mod apps/radar/go.sum ./
 RUN go mod download
 
 # Copy source and build
-COPY apps/radar/ ./apps/radar/
-WORKDIR /app/apps/radar
-RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o bin/radar ./cmd/radar
+COPY apps/radar/ ./
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/radar ./cmd/radar
 
-FROM oven/bun:1-alpine AS runner
+FROM alpine:3.21 AS runner
 WORKDIR /app
 
-# Install ca-certificates and tzdata for HTTPS/timezone support
-RUN apk add --no-cache ca-certificates tzdata
+# Install ca-certificates, tzdata, and wget (for healthcheck)
+RUN apk add --no-cache ca-certificates tzdata wget
 
 # Create non-root user
 RUN addgroup -S radar && adduser -S radar -G radar
 
 # Copy binary
-COPY --from=builder /app/apps/radar/bin/radar /app/bin/radar
+COPY --from=builder /out/radar /app/bin/radar
 
 # Data directory
 RUN mkdir -p /app/data && chown -R radar:radar /app/data
@@ -37,5 +34,8 @@ EXPOSE 8787
 ENV RADAR_LISTEN_ADDR=0.0.0.0:8787
 ENV RADAR_DATA_FILE=/app/data/radar.db
 ENV RADAR_ENCRYPTION_KEY_FILE=/app/data/radar.db.key
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -q -O - http://127.0.0.1:8787/api/v1/health >/dev/null 2>&1 || exit 1
 
 CMD ["/app/bin/radar", "serve"]
