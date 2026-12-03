@@ -224,6 +224,24 @@ type Site struct {
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
+type EdgeSyncBatch struct {
+	BatchID      string        `json:"batchId"`
+	SiteID       string        `json:"siteId,omitempty"`
+	RouterID     string        `json:"routerId,omitempty"`
+	SentAt       time.Time     `json:"sentAt"`
+	Devices      []Device      `json:"devices,omitempty"`
+	Observations []Observation `json:"observations,omitempty"`
+}
+
+type EdgeSyncRecord struct {
+	BatchID          string    `json:"batchId"`
+	SiteID           string    `json:"siteId,omitempty"`
+	RouterID         string    `json:"routerId,omitempty"`
+	ReceivedAt       time.Time `json:"receivedAt"`
+	ObservationCount int       `json:"observationCount"`
+	DeviceCount      int       `json:"deviceCount"`
+}
+
 type StateSnapshot struct {
 	Version           string            `json:"version"`
 	SavedAt           time.Time         `json:"savedAt"`
@@ -241,6 +259,7 @@ type StateSnapshot struct {
 	TrafficBuckets    []TrafficBucket   `json:"trafficBuckets,omitempty"`
 	FlowRecords       []FlowRecord      `json:"flowRecords,omitempty"`
 	SyslogEvents      []SyslogEvent     `json:"syslogEvents,omitempty"`
+	EdgeSyncHistory   []EdgeSyncRecord  `json:"edgeSyncHistory,omitempty"`
 }
 
 // AuditLogEntry represents an audit log entry for privileged actions.

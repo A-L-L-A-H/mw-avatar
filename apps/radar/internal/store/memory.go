@@ -19,18 +19,19 @@ import (
 // MemoryStore holds RADAR devices, observations, onboarding state, superuser hash,
 // router profiles, users (RBAC), and environment monitoring configuration with local JSON persistence.
 type MemoryStore struct {
-	mu             sync.RWMutex
-	dataFile       string
-	seededDemo     bool
-	setup          model.SetupState
-	superuser      *model.SuperuserRecord
-	users          map[string]*model.User
-	routers        map[string]model.RouterProfile
-	sites          map[string]model.Site
-	envMonitoring  model.EnvMonitorConfig
-	devices        map[string]model.Device
-	observations   []model.Observation
-	lastPersistErr error
+	mu              sync.RWMutex
+	dataFile        string
+	seededDemo      bool
+	setup           model.SetupState
+	superuser       *model.SuperuserRecord
+	users           map[string]*model.User
+	routers         map[string]model.RouterProfile
+	sites           map[string]model.Site
+	envMonitoring   model.EnvMonitorConfig
+	devices         map[string]model.Device
+	observations    []model.Observation
+	edgeSyncHistory map[string]model.EdgeSyncRecord
+	lastPersistErr  error
 }
 
 // New creates a new MemoryStore. If dataFile exists on disk it loads it safely while
@@ -38,13 +39,14 @@ type MemoryStore struct {
 func New(dataFile string, seedDemo bool) (*MemoryStore, error) {
 	now := time.Now().UTC()
 	s := &MemoryStore{
-		dataFile:      strings.TrimSpace(dataFile),
-		routers:       make(map[string]model.RouterProfile),
-		sites:         make(map[string]model.Site),
-		users:         make(map[string]*model.User),
-		envMonitoring: DefaultEnvMonitorConfig(now),
-		devices:       make(map[string]model.Device),
-		observations:  make([]model.Observation, 0, 128),
+		dataFile:        strings.TrimSpace(dataFile),
+		routers:         make(map[string]model.RouterProfile),
+		sites:           make(map[string]model.Site),
+		users:           make(map[string]*model.User),
+		envMonitoring:   DefaultEnvMonitorConfig(now),
+		devices:         make(map[string]model.Device),
+		observations:    make([]model.Observation, 0, 128),
+		edgeSyncHistory: make(map[string]model.EdgeSyncRecord),
 	}
 
 	if s.dataFile != "" {
@@ -512,6 +514,11 @@ func (s *MemoryStore) loadFromDisk() error {
 			s.sites[site.ID] = site
 		}
 	}
+	for _, record := range snap.EdgeSyncHistory {
+		if record.BatchID != "" {
+			s.edgeSyncHistory[record.BatchID] = record
+		}
+	}
 	if snap.Superuser != nil && snap.Superuser.PasswordHash != "" {
 		copied := *snap.Superuser
 		s.superuser = &copied
@@ -559,17 +566,22 @@ func (s *MemoryStore) persistLocked() error {
 	for _, site := range s.sites {
 		sites = append(sites, site)
 	}
+	edgeSyncHistory := make([]model.EdgeSyncRecord, 0, len(s.edgeSyncHistory))
+	for _, record := range s.edgeSyncHistory {
+		edgeSyncHistory = append(edgeSyncHistory, record)
+	}
 	snap := model.StateSnapshot{
-		Version:       model.Version,
-		SavedAt:       time.Now().UTC(),
-		SeededDemo:    s.seededDemo,
-		Setup:         &setupCopy,
-		Superuser:     s.superuser,
-		Routers:       routers,
-		Sites:         sites,
-		EnvMonitoring: &envCopy,
-		Devices:       devices,
-		Observations:  s.observations,
+		Version:         model.Version,
+		SavedAt:         time.Now().UTC(),
+		SeededDemo:      s.seededDemo,
+		Setup:           &setupCopy,
+		Superuser:       s.superuser,
+		Routers:         routers,
+		Sites:           sites,
+		EdgeSyncHistory: edgeSyncHistory,
+		EnvMonitoring:   &envCopy,
+		Devices:         devices,
+		Observations:    s.observations,
 	}
 	encoded, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
@@ -735,9 +747,13 @@ func (s *MemoryStore) ExportFullSnapshot() (model.StateSnapshot, error) {
 	for _, site := range s.sites {
 		sites = append(sites, site)
 	}
+	edgeSyncHistory := make([]model.EdgeSyncRecord, 0, len(s.edgeSyncHistory))
+	for _, record := range s.edgeSyncHistory {
+		edgeSyncHistory = append(edgeSyncHistory, record)
+	}
 	setup, env := s.setup, s.envMonitoring
 	return model.StateSnapshot{Version: model.Version, SavedAt: time.Now().UTC(), SeededDemo: s.seededDemo, Setup: &setup,
-		Superuser: s.superuser, Routers: routers, Sites: sites, EnvMonitoring: &env, Devices: devices,
+		Superuser: s.superuser, Routers: routers, Sites: sites, EdgeSyncHistory: edgeSyncHistory, EnvMonitoring: &env, Devices: devices,
 		Observations: append([]model.Observation(nil), s.observations...)}, nil
 }
 
@@ -755,6 +771,10 @@ func (s *MemoryStore) ImportFullSnapshot(snap model.StateSnapshot) error {
 	s.sites = make(map[string]model.Site, len(snap.Sites))
 	for _, site := range snap.Sites {
 		s.sites[site.ID] = site
+	}
+	s.edgeSyncHistory = make(map[string]model.EdgeSyncRecord, len(snap.EdgeSyncHistory))
+	for _, record := range snap.EdgeSyncHistory {
+		s.edgeSyncHistory[record.BatchID] = record
 	}
 	s.observations = append([]model.Observation(nil), snap.Observations...)
 	s.seededDemo = snap.SeededDemo
@@ -798,6 +818,77 @@ func (s *MemoryStore) GetSyslogEventsByTime(routerID string, start, end time.Tim
 }
 
 func (s *MemoryStore) DeleteSyslogEventsBefore(routerID string, cutoff time.Time) int { return 0 }
+
+func (s *MemoryStore) IngestEdgeSyncBatch(batch model.EdgeSyncBatch) (bool, int, int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if strings.TrimSpace(batch.BatchID) == "" {
+		return false, 0, 0, errors.New("edge sync batch id is required")
+	}
+	if _, ok := s.edgeSyncHistory[batch.BatchID]; ok {
+		return true, 0, 0, nil
+	}
+	for _, device := range batch.Devices {
+		if strings.TrimSpace(device.ID) == "" {
+			return false, 0, 0, errors.New("edge sync device id is required")
+		}
+	}
+	for _, observation := range batch.Observations {
+		if strings.TrimSpace(observation.ID) == "" {
+			return false, 0, 0, errors.New("edge sync observation id is required")
+		}
+	}
+
+	// Keep rollback copies so failed persistence cannot leave a claimed batch or
+	// partially ingested telemetry in the in-memory store.
+	previousDevices := make(map[string]model.Device, len(s.devices))
+	for id, device := range s.devices {
+		previousDevices[id] = device
+	}
+	previousObservations := append([]model.Observation(nil), s.observations...)
+	previousHistory := make(map[string]model.EdgeSyncRecord, len(s.edgeSyncHistory))
+	for id, record := range s.edgeSyncHistory {
+		previousHistory[id] = record
+	}
+
+	for _, device := range batch.Devices {
+		s.devices[device.ID] = device
+	}
+	newObservations := make([]model.Observation, 0, len(batch.Observations))
+	seen := make(map[string]struct{}, len(s.observations)+len(batch.Observations))
+	for _, observation := range s.observations {
+		seen[observation.ID] = struct{}{}
+	}
+	for _, observation := range batch.Observations {
+		if _, exists := seen[observation.ID]; exists {
+			continue
+		}
+		seen[observation.ID] = struct{}{}
+		if observation.Timestamp.IsZero() {
+			observation.Timestamp = batch.SentAt
+		}
+		if batch.RouterID != "" {
+			observation.Router = batch.RouterID
+		}
+		newObservations = append(newObservations, observation)
+	}
+	s.observations = append(newObservations, s.observations...)
+	if len(s.observations) > maxStoredObservations {
+		s.observations = s.observations[:maxStoredObservations]
+	}
+	s.edgeSyncHistory[batch.BatchID] = model.EdgeSyncRecord{
+		BatchID: batch.BatchID, SiteID: batch.SiteID, RouterID: batch.RouterID,
+		ReceivedAt: time.Now().UTC(), ObservationCount: len(batch.Observations), DeviceCount: len(batch.Devices),
+	}
+	if err := s.persistLocked(); err != nil {
+		s.devices = previousDevices
+		s.observations = previousObservations
+		s.edgeSyncHistory = previousHistory
+		return false, 0, 0, err
+	}
+	return false, len(newObservations), len(batch.Devices), nil
+}
 
 // AV-025 classification sources are not persisted by the in-memory store; the classifier
 // falls back to its compiled default table.

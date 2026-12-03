@@ -488,6 +488,26 @@ DROP TABLE IF EXISTS users;
 		`,
 			Checksum: "v10-site-uniqueness-referential",
 		},
+		{
+			Version:     11,
+			Description: "Edge sync replay protection (AV-028)",
+			Up: `
+		CREATE TABLE IF NOT EXISTS edge_sync_history (
+			batch_id TEXT PRIMARY KEY,
+			site_id TEXT NOT NULL DEFAULT '',
+			router_id TEXT NOT NULL DEFAULT '',
+			received_at DATETIME NOT NULL,
+			observation_count INTEGER NOT NULL DEFAULT 0,
+			device_count INTEGER NOT NULL DEFAULT 0
+		);
+		CREATE INDEX IF NOT EXISTS idx_edge_sync_received_at ON edge_sync_history(received_at);
+		`,
+			Down: `
+			DROP INDEX IF EXISTS idx_edge_sync_received_at;
+			DROP TABLE IF EXISTS edge_sync_history;
+		`,
+			Checksum: "v11-edge-sync-replay-protection",
+		},
 	}
 }
 

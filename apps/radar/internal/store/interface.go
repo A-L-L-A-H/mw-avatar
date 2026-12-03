@@ -87,6 +87,9 @@ type Store interface {
 	GetSyslogEventsByTime(routerID string, start, end time.Time, severity *int, limit int) ([]*model.SyslogEvent, error)
 	DeleteSyslogEventsBefore(routerID string, cutoff time.Time) int
 
+	// Edge synchronization replay protection (AV-028)
+	IngestEdgeSyncBatch(batch model.EdgeSyncBatch) (alreadyProcessed bool, observationsIngested, devicesIngested int, err error)
+
 	// Classification Sources (AV-025)
 	UpsertClassificationSource(source model.ClassificationSource) error
 	ListClassificationSources(includeDisabled bool) ([]model.ClassificationSource, error)

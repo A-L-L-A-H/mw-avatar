@@ -931,18 +931,23 @@ func (s *SQLiteStore) ExportSnapshot() (model.StateSnapshot, error) {
 	if err != nil {
 		return model.StateSnapshot{}, fmt.Errorf("load sites: %w", err)
 	}
+	edgeSyncHistory, err := queryEdgeSyncHistory(s.db)
+	if err != nil {
+		return model.StateSnapshot{}, fmt.Errorf("load edge sync history: %w", err)
+	}
 
 	return model.StateSnapshot{
-		Version:       model.Version,
-		SavedAt:       time.Now().UTC(),
-		SeededDemo:    s.seededDemo,
-		Setup:         &setupCopy,
-		Superuser:     s.superuser,
-		Routers:       routers,
-		Sites:         sites,
-		EnvMonitoring: &envCopy,
-		Devices:       devices,
-		Observations:  s.observations,
+		Version:         model.Version,
+		SavedAt:         time.Now().UTC(),
+		SeededDemo:      s.seededDemo,
+		Setup:           &setupCopy,
+		Superuser:       s.superuser,
+		Routers:         routers,
+		Sites:           sites,
+		EdgeSyncHistory: edgeSyncHistory,
+		EnvMonitoring:   &envCopy,
+		Devices:         devices,
+		Observations:    s.observations,
 	}, nil
 }
 
@@ -969,6 +974,9 @@ func (s *SQLiteStore) ImportSnapshot(snap model.StateSnapshot) error {
 	}
 	if _, err := tx.Exec(`DELETE FROM sites`); err != nil {
 		return fmt.Errorf("clear sites: %w", err)
+	}
+	if _, err := tx.Exec(`DELETE FROM edge_sync_history`); err != nil {
+		return fmt.Errorf("clear edge sync history: %w", err)
 	}
 	if _, err := tx.Exec(`DELETE FROM superusers`); err != nil {
 		return fmt.Errorf("clear superusers: %w", err)
@@ -1038,6 +1046,17 @@ func (s *SQLiteStore) ImportSnapshot(snap model.StateSnapshot) error {
 			return fmt.Errorf("import router %s: %w", r.ID, err)
 		}
 		s.routers[r.ID] = r
+	}
+
+	// Import edge sync history after sites and routers, preserving replay protection across restores.
+	for _, record := range snap.EdgeSyncHistory {
+		if strings.TrimSpace(record.BatchID) == "" {
+			return errors.New("import edge sync history: batch id is required")
+		}
+		if _, err := tx.Exec(`INSERT INTO edge_sync_history (batch_id, site_id, router_id, received_at, observation_count, device_count) VALUES (?, ?, ?, ?, ?, ?)`,
+			record.BatchID, record.SiteID, record.RouterID, record.ReceivedAt, record.ObservationCount, record.DeviceCount); err != nil {
+			return fmt.Errorf("import edge sync history %s: %w", record.BatchID, err)
+		}
 	}
 
 	// Import superuser
@@ -2070,6 +2089,10 @@ func (s *SQLiteStore) ExportFullSnapshot() (model.StateSnapshot, error) {
 	if err != nil {
 		return model.StateSnapshot{}, fmt.Errorf("load sites: %w", err)
 	}
+	edgeSyncHistory, err := queryEdgeSyncHistory(s.db)
+	if err != nil {
+		return model.StateSnapshot{}, fmt.Errorf("load edge sync history: %w", err)
+	}
 
 	return model.StateSnapshot{
 		Version:           model.Version,
@@ -2088,6 +2111,7 @@ func (s *SQLiteStore) ExportFullSnapshot() (model.StateSnapshot, error) {
 		TrafficBuckets:    trafficBuckets,
 		FlowRecords:       flowRecords,
 		SyslogEvents:      syslogEvents,
+		EdgeSyncHistory:   edgeSyncHistory,
 	}, nil
 }
 
@@ -2105,7 +2129,7 @@ func (s *SQLiteStore) ImportFullSnapshot(snap model.StateSnapshot) error {
 	now := time.Now().UTC()
 
 	// Clear existing data
-	tables := []string{"syslog_events", "flow_records", "traffic_buckets", "device_sessions", "network_identities", "observations", "devices", "routers", "sites", "users", "superusers", "env_monitoring", "setup_state", "audit_log", "sessions"}
+	tables := []string{"syslog_events", "flow_records", "traffic_buckets", "device_sessions", "network_identities", "observations", "devices", "edge_sync_history", "routers", "sites", "users", "superusers", "env_monitoring", "setup_state", "audit_log", "sessions"}
 	for _, table := range tables {
 		if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s", table)); err != nil {
 			return fmt.Errorf("clear %s: %w", table, err)
@@ -2168,6 +2192,17 @@ func (s *SQLiteStore) ImportFullSnapshot(snap model.StateSnapshot) error {
 			return fmt.Errorf("import router %s: %w", r.ID, err)
 		}
 		s.routers[r.ID] = r
+	}
+
+	// Import edge sync history after sites and routers, preserving replay protection across restores.
+	for _, record := range snap.EdgeSyncHistory {
+		if strings.TrimSpace(record.BatchID) == "" {
+			return errors.New("import edge sync history: batch id is required")
+		}
+		if _, err := tx.Exec(`INSERT INTO edge_sync_history (batch_id, site_id, router_id, received_at, observation_count, device_count) VALUES (?, ?, ?, ?, ?, ?)`,
+			record.BatchID, record.SiteID, record.RouterID, record.ReceivedAt, record.ObservationCount, record.DeviceCount); err != nil {
+			return fmt.Errorf("import edge sync history %s: %w", record.BatchID, err)
+		}
 	}
 
 	// Import users
@@ -2318,6 +2353,147 @@ func (s *SQLiteStore) ImportFullSnapshot(snap model.StateSnapshot) error {
 // ============================================================
 
 // UpdateRouterSourceHealth updates the source health status for a router.
+// IngestEdgeSyncBatch atomically claims and imports one batch, so replay protection
+// and the telemetry writes either all commit or all roll back together.
+func (s *SQLiteStore) IngestEdgeSyncBatch(batch model.EdgeSyncBatch) (alreadyProcessed bool, observationsIngested, devicesIngested int, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, 0, 0, fmt.Errorf("begin edge sync transaction: %w", err)
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec(`
+		INSERT INTO edge_sync_history (batch_id, site_id, router_id, received_at, observation_count, device_count)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(batch_id) DO NOTHING
+	`, batch.BatchID, batch.SiteID, batch.RouterID, time.Now().UTC(), len(batch.Observations), len(batch.Devices))
+	if err != nil {
+		return false, 0, 0, fmt.Errorf("claim edge sync batch: %w", err)
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return false, 0, 0, fmt.Errorf("check edge sync batch claim: %w", err)
+	}
+	if inserted == 0 {
+		return true, 0, 0, nil
+	}
+
+	for _, device := range batch.Devices {
+		if device.ID == "" {
+			return false, 0, 0, errors.New("edge sync device id is required")
+		}
+	}
+	for _, observation := range batch.Observations {
+		if strings.TrimSpace(observation.ID) == "" {
+			return false, 0, 0, errors.New("edge sync observation id is required")
+		}
+	}
+
+	for _, device := range batch.Devices {
+		if _, err := tx.Exec(`
+			INSERT INTO devices (id, ip, mac, hostname, label, owner, group_name, interface_name,
+				rx_bytes, tx_bytes, query_count, top_category, last_seen, router_source, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				ip = CASE WHEN excluded.ip <> '' THEN excluded.ip ELSE devices.ip END,
+				mac = CASE WHEN excluded.mac <> '' THEN excluded.mac ELSE devices.mac END,
+				hostname = CASE WHEN excluded.hostname <> '' THEN excluded.hostname ELSE devices.hostname END,
+				label = CASE WHEN devices.label = '' OR devices.label = devices.ip THEN excluded.label ELSE devices.label END,
+				last_seen = MAX(devices.last_seen, excluded.last_seen),
+				router_source = CASE WHEN excluded.router_source <> '' THEN excluded.router_source ELSE devices.router_source END,
+				updated_at = excluded.updated_at
+		`, device.ID, device.IP, device.MAC, device.Hostname, device.Label, device.Owner, device.Group, device.Interface,
+			device.RxBytes, device.TxBytes, device.QueryCount, device.TopCategory, device.LastSeen, device.RouterSource, time.Now().UTC(), time.Now().UTC()); err != nil {
+			return false, 0, 0, fmt.Errorf("sync device %s: %w", device.ID, err)
+		}
+		devicesIngested++
+	}
+	for _, observation := range batch.Observations {
+		if observation.Timestamp.IsZero() {
+			observation.Timestamp = batch.SentAt
+		}
+		if batch.RouterID != "" {
+			observation.Router = batch.RouterID
+		}
+		result, err := tx.Exec(`
+			INSERT INTO observations (id, timestamp, source_ip, device_id, device_label, domain, category,
+				matched_rule, protocol, port, rx_bytes, tx_bytes, signal_type, router, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO NOTHING
+		`, observation.ID, observation.Timestamp, observation.SourceIP, observation.DeviceID, observation.DeviceLabel,
+			observation.Domain, observation.Category, observation.MatchedRule, observation.Protocol, observation.Port,
+			observation.RxBytes, observation.TxBytes, observation.SignalType, observation.Router, time.Now().UTC())
+		if err != nil {
+			return false, 0, 0, fmt.Errorf("sync observation %s: %w", observation.ID, err)
+		}
+		inserted, err := result.RowsAffected()
+		if err != nil {
+			return false, 0, 0, fmt.Errorf("check synced observation %s: %w", observation.ID, err)
+		}
+		if inserted > 0 {
+			observationsIngested++
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, 0, 0, fmt.Errorf("commit edge sync batch: %w", err)
+	}
+
+	// Keep the in-process read model coherent with the committed transaction.
+	for _, device := range batch.Devices {
+		if existing, ok := s.devices[device.ID]; ok {
+			if device.IP != "" {
+				existing.IP = device.IP
+			}
+			if device.MAC != "" {
+				existing.MAC = device.MAC
+			}
+			if device.Hostname != "" {
+				existing.Hostname = device.Hostname
+			}
+			if existing.Label == "" || existing.Label == existing.IP {
+				existing.Label = device.Label
+			}
+			if device.LastSeen.After(existing.LastSeen) {
+				existing.LastSeen = device.LastSeen
+			}
+			if device.RouterSource != "" {
+				existing.RouterSource = device.RouterSource
+			}
+			s.devices[device.ID] = existing
+		} else {
+			s.devices[device.ID] = device
+		}
+	}
+	if observationsIngested > 0 {
+		seen := make(map[string]struct{}, len(s.observations))
+		for _, observation := range s.observations {
+			seen[observation.ID] = struct{}{}
+		}
+		for i := len(batch.Observations) - 1; i >= 0; i-- {
+			observation := batch.Observations[i]
+			if _, exists := seen[observation.ID]; exists {
+				continue
+			}
+			if observation.Timestamp.IsZero() {
+				observation.Timestamp = batch.SentAt
+			}
+			if batch.RouterID != "" {
+				observation.Router = batch.RouterID
+			}
+			s.observations = append([]model.Observation{observation}, s.observations...)
+			seen[observation.ID] = struct{}{}
+		}
+		if len(s.observations) > maxStoredObservations {
+			s.observations = s.observations[:maxStoredObservations]
+		}
+	}
+	if len(batch.Devices) > 0 || observationsIngested > 0 {
+		s.seededDemo = false
+	}
+	return false, observationsIngested, devicesIngested, nil
+}
+
 func (s *SQLiteStore) UpdateRouterSourceHealth(routerID, health, lastError string, consecutiveFailures int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -95,6 +95,9 @@ func NewHandler(st store.Store) *Handler {
 	h.mux.HandleFunc("/api/v1/sites", h.handleSites)
 	h.mux.HandleFunc("/api/v1/sites/", h.handleSiteSubresource)
 
+	// AV-028: authenticated edge collector synchronization.
+	h.mux.HandleFunc("/api/v1/sync/batch", h.handleSyncBatch)
+
 	// AV-025: Versioned classification sources and rules (viewer+ read, admin+ write)
 	h.mux.HandleFunc("/api/v1/classification/sources", h.handleClassificationSources)
 	h.mux.HandleFunc("/api/v1/classification/sources/", h.handleClassificationSource)
