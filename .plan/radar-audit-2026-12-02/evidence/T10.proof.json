@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0.0",
+  "task_urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W1/T10",
+  "code": "T10",
+  "parent_proof_hashes": [
+    "26c63edf19322c8a125d9bf46846a7e0eb6b23b2dffd682c1618885547345952",
+    "c13bff18d12882db7d9188f3bf360ecb8761bad9446a73101d5f7286f79bf6d1"
+  ],
+  "commands": [
+    {
+      "cmd": "grep -q 'go test -race' product/radar/planning/TEST-AND-RELEASE-STRATEGY.md",
+      "exit_code": 0,
+      "duration_ms": 247,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redacted_excerpt": "\n"
+    }
+  ],
+  "diff_files": [
+    ".plan/.brain/taskos.sqlite",
+    ".plan/.brain/taskos.sqlite-shm",
+    ".plan/.brain/taskos.sqlite-wal",
+    ".plan/radar-audit-2026-12-02/.leases.local.json",
+    "product/radar/planning/TEST-AND-RELEASE-STRATEGY.md"
+  ],
+  "owner_files_verified": true,
+  "acceptance_criteria_state": [
+    {
+      "criterion": "Exact-SHA CI is required",
+      "satisfied": true
+    },
+    {
+      "criterion": "Lab evidence gates compatibility claims",
+      "satisfied": true
+    },
+    {
+      "criterion": "Release blockers are listed",
+      "satisfied": true
+    }
+  ],
+  "commit_sha": null,
+  "model_tier": "standard",
+  "agent_runtime": "cli",
+  "verified_at": "2026-12-02T07:55:12.010Z",
+  "envelope_sha256": "4e6ffe4da4e79629b178d6f690d66c68afaef7793f19bcf51385b43ca29c9905"
+}

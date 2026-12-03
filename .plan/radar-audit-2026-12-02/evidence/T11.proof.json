@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0.0",
+  "task_urn": "urn:mw:work:A-L-L-A-H/mw-avatar:radar-audit-2026-12-02:W2/T11",
+  "code": "T11",
+  "parent_proof_hashes": [
+    "4e6ffe4da4e79629b178d6f690d66c68afaef7793f19bcf51385b43ca29c9905",
+    "5bf6141127b309c1eb7cdd1c698294cd220df53dde44b8b1bf1457e6f2132045",
+    "cb0c47db5a13c49a2f34a1a49efd07faed3cde0b0d9f8e50b8049cf2d92c1c5b",
+    "e9464d5ac120c523ad3456c54cafe2e719081f9afcb5efbe3bb21ad875fe6774",
+    "f3cef057a9a82795f0b7ba169808607001b6486a730d836b151328ae94e3bab2"
+  ],
+  "commands": [
+    {
+      "cmd": "grep -q 'critical path' product/radar/planning/DEPENDENCY-GRAPH.md",
+      "exit_code": 0,
+      "duration_ms": 253,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redacted_excerpt": "\n"
+    }
+  ],
+  "diff_files": [
+    ".plan/.brain/taskos.sqlite",
+    ".plan/.brain/taskos.sqlite-shm",
+    ".plan/.brain/taskos.sqlite-wal",
+    ".plan/memory/episodes.jsonl",
+    ".plan/radar-audit-2026-12-02/.leases.local.json",
+    ".plan/radar-audit-2026-12-02/waves/W2.json",
+    "product/radar/planning/DEPENDENCY-GRAPH.md"
+  ],
+  "owner_files_verified": true,
+  "acceptance_criteria_state": [
+    {
+      "criterion": "Graph has no cycle",
+      "satisfied": true
+    },
+    {
+      "criterion": "Critical path is stated",
+      "satisfied": true
+    },
+    {
+      "criterion": "Parallel-safe workstreams are identified",
+      "satisfied": true
+    }
+  ],
+  "commit_sha": null,
+  "model_tier": "deep",
+  "agent_runtime": "cli",
+  "verified_at": "2026-12-02T07:56:21.162Z",
+  "envelope_sha256": "bc4c723c62d92b17f7e14bf171c4cb698e4768e9bfdae6b209c18bb926f462c0"
+}

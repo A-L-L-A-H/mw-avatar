@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0.0",
+  "plan_id": "radar-audit-2026-12-02",
+  "title": "RADAR audit, architecture reconciliation and verified backlog",
+  "repo": {
+    "org": "A-L-L-A-H",
+    "name": "mw-avatar",
+    "target_branch": "planning/radar-audit-2026-12-02"
+  },
+  "adr_file": ".plan/radar-audit-2026-12-02/ADR-001-radar-audit-2026-12-02.md",
+  "execution_policy": {
+    "max_attempts_per_task": 2,
+    "default_model_tier": "standard",
+    "escalation_chain": [
+      "fast",
+      "standard",
+      "deep",
+      "human"
+    ],
+    "require_clean_scope": true,
+    "auto_commit": false
+  },
+  "projections": {
+    "github_fold_mode": "wave",
+    "taskos_project": "radar-audit-2026-12-02",
+    "orm_project_code": "radar-audit-2026-12-02"
+  },
+  "waves": [
+    {
+      "id": "W0",
+      "title": "Evidence baseline",
+      "wave_file": ".plan/radar-audit-2026-12-02/waves/W0.json",
+      "spec_file": ".plan/radar-audit-2026-12-02/specs/W0.md",
+      "depends_on": []
+    },
+    {
+      "id": "W1",
+      "title": "Architecture and backlog synthesis",
+      "wave_file": ".plan/radar-audit-2026-12-02/waves/W1.json",
+      "spec_file": ".plan/radar-audit-2026-12-02/specs/W1.md",
+      "depends_on": [
+        "W0"
+      ]
+    },
+    {
+      "id": "W2",
+      "title": "Implementation roadmap and security gates",
+      "wave_file": ".plan/radar-audit-2026-12-02/waves/W2.json",
+      "spec_file": ".plan/radar-audit-2026-12-02/specs/W2.md",
+      "depends_on": [
+        "W1"
+      ]
+    }
+  ],
+  "documents": []
+}
