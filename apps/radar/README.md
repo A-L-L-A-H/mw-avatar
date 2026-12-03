@@ -38,11 +38,22 @@ The daemon now also serves a built-in first-run onboarding and dashboard UI at `
 
 ### Onboarding, Auth, Routers & Environment Monitoring (`v0.2.0`)
 - `GET /api/v1/setup/status` — First-run & legacy detection status.
-- `POST /api/v1/setup/complete` — One-time initial superuser creation (PBKDF2-HMAC-SHA256, 120,000 iterations) + optional initial router + automatic real environment monitoring. Locks permanently with `409 Conflict` once completed.
+- `POST /api/v1/setup/complete` — One-time initial superuser creation (Argon2id) + optional initial router + automatic real environment monitoring. Locks permanently with `409 Conflict` once completed.
 - `POST /api/v1/auth/login` / `POST /api/v1/auth/logout` / `GET /api/v1/auth/me` — HMAC-SHA256 signed revocable Bearer sessions.
-- `GET|POST|DELETE /api/v1/routers` — Persisted router profiles (stores `passwordEnvVar`, never writes raw router passwords to disk).
-- `POST /api/v1/routers/test` — Real TCP dial + MikroTik RouterOS REST DHCP reachability verification.
+- `GET|POST|DELETE /api/v1/routers` — Persisted router profiles. A submitted `runtimePassword` is encrypted with a per-installation key (`radar.db.key` beside the database, chmod 600, or `RADAR_ENCRYPTION_KEY`); ciphertext is never accepted from clients or returned by the API, and backups omit it. Router creates/deletes and user creates are written to the audit log.
+- `POST /api/v1/routers/test` — Real TCP dial + MikroTik RouterOS REST DHCP reachability verification. Failures report a stage (`tcp`, `tls`, `auth`, `rest`, `routeros`, `ok`) and read-only guidance (for example HTTP 401 → re-enter credentials; HTTP 404 → REST requires RouterOS v7 with the HTTP/HTTPS service enabled).
 - `GET|POST /api/v1/environment` — Automatic real host/network observability (`net.Interfaces()`, Go runtime/uptime, JSON storage health, collector status). Explicitly sets `capabilities.physicalHardwareSensors: false` and distinguishes `live` vs `demo-seeded` mode.
+
+## Desktop packaging (Windows)
+
+The Wails desktop shell (`cmd/radar-desktop`) starts the `radar` daemon as a child process, so a runnable package needs both executables. Use the packaging script rather than a bare `wails build`:
+
+```bash
+# From the repository root
+bun run radar-desktop:package
+```
+
+It builds `@avatar/ui`, `apps/radar/bin/radar.exe`, runs `wails build`, and copies `radar.exe` beside `radar-desktop.exe` in `apps/radar/cmd/radar-desktop/build/bin/`. Application data lives in `%APPDATA%/RADAR` (`radar.db`, `radar.db.key`, `session-secret.txt`). Backups omit router credential ciphertext; after a restore, re-enter router passwords.
 
 ## Tests
 ```bash

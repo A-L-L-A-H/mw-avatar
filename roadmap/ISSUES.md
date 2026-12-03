@@ -54,6 +54,13 @@ Done: local executable starts; tests and lint pass.
 Create initial migration framework and core tables for users, roles, routers, devices, identities, sessions, telemetry and audit.  
 Done: clean DB migrates; version recorded; migration tests pass.
 
+Status (AV-001–AV-012, verified 2026-12-03): repository artifacts exist — brand system and tokens
+(`packages/ui/src/tokens.ts`, `brand/IDENTITY.md`, `docs/DECISIONS.md` D-024), website routes and
+metadata (`apps/web/app/`, `docs/avatar-web/` audits), Go scaffold (`apps/radar/cmd/radar/`,
+health endpoint, graceful shutdown), migration framework (`apps/radar/internal/storage/migrations/`,
+`internal/storage/sqlite/db.go`). These were built in earlier milestones; this cycle only
+re-verified presence, not the public deployment of avatar.net.id (AV-010) or a visual QA pass.
+
 ### AV-013 — First-run Super Admin bootstrap
 Implement atomic one-time bootstrap only when no application user exists.  
 Done: concurrent requests cannot create multiple first admins; bootstrap closes after success; recovery documented.
@@ -64,39 +71,71 @@ Done: unauthorized actions fail at API layer; Member cannot access another ident
 
 ### AV-015 — Audit log and secret storage
 Encrypt router secrets using authenticated encryption; audit privilege and credential changes; redact logs.  
-Done: secrets not stored plaintext; encryption key is stored/protected separately from DB backup.
+Done: secrets not stored plaintext; encryption key is stored/protected separately from DB backup.  
+Status: implemented. Router passwords are encrypted with AES-GCM under a per-installation key (`radar.db.key`, 0600, or `RADAR_ENCRYPTION_KEY`); legacy rows written with the retired hard-coded key are re-encrypted on open. Router create/delete and user create are audited, list/snapshot/backup responses never carry credential ciphertext, and clients cannot submit ciphertext. Tests: `internal/store/sqlite_credentials_test.go`, `internal/server/credentials_test.go`.
 
 ## MikroTik and collection
 
 ### AV-016 — Router profile and connection diagnostics
 Add router label/address/port/protocol and secure credential handling; test connectivity.  
-Done: clear auth/network/TLS/protocol errors; default read-only guidance.
+Done: clear auth/network/TLS/protocol errors; default read-only guidance.  
+Status: implemented for the REST transport. `POST /api/v1/routers/test` returns a stage (`tcp`, `tls`, `auth`, `rest`, `routeros`, `ok`) and guidance; HTTP 401/403/404/5xx, timeouts, refused connections, DNS failures, and certificate mismatches each map to a specific read-only next step. A non-JSON HTML response is reported as "REST API requires RouterOS v7 with the HTTP/HTTPS service enabled". Tests: `internal/router/diagnostics_test.go`, `internal/mikrotik/client_test.go`.
 
 ### AV-017 — RouterOS capability discovery
 Detect version and supported commands; isolate API and REST adapters.  
-Done: unsupported commands are not shown as available; verified lab matrix documented.
+Done: unsupported commands are not shown as available; verified lab matrix documented.  
+Status: capability detection and the endpoint/version matrix are implemented and unit-tested ([ROUTEROS-LAB-MATRIX](../docs/implementation/ROUTEROS-LAB-MATRIX.md)). Hardware lab run is **not performed**; AV-017 stays open until at least one RouterOS v7 device completes the procedure in that document (D-022).
 
 ### AV-018 — Router inventory and interface discovery
 Collect identity, version, resource state and interface information where supported.  
-Done: every fact has observation time and source; failures appear as stale/unavailable.
+Done: every fact has observation time and source; failures appear as stale/unavailable.  
+Status: implemented and unit-tested against a simulated RouterOS REST endpoint. `DiscoverRouter` records `discoveredAt` and names any unreadable section in `unavailable` instead of silently omitting it. Hardware-lab verification remains gated by AV-017/D-022. Tests: `internal/router/discovery_test.go`.
 
 ### AV-019 — Device and network identity discovery
 Read supported DHCP leases, Hotspot and PPPoE sessions; distinguish app users, network identities and devices.  
-Done: identity attribution has source/confidence/time; MAC/IP is not represented as a human.
+Done: identity attribution has source/confidence/time; MAC/IP is not represented as a human.  
+Status: HotSpot and PPP/PPPoE sessions map to network identities and device sessions with `sourceType`, router ID, and first/last-seen timestamps. The HotSpot login name is kept as a network `username` only — it is not promoted to a hostname or an application user. DHCP leases produce devices, not identities, because a lease is not an authenticated person. When both session sources are unreadable, collection returns an error instead of an empty result. Confidence is currently expressed by `sourceType` (an observed authenticated session); there is no separate numeric confidence field. Tests: `internal/router/discovery_test.go`.
 
 ### AV-020 — Traffic collector and aggregation
 Implement bounded polling, timeouts/backoff/jitter, counter delta/reset handling and durable samples.  
 Done: missing data is not zero; units and aggregation windows are correct; collector health visible.
 
+Status: implemented. Per-attempt timeouts (8s DHCP/DNS, 10s identities), per-router
+`PollIntervalSec`, exponential backoff per consecutive failure (2x–8x), ±10% jitter, and a
+10-minute ceiling are in `apps/radar/internal/router/polling.go` and wired into
+`startRouterPoller` in `apps/radar/cmd/radar/main.go`; counter deltas/resets are in
+`apps/radar/internal/router/counters.go`. Tests: `polling_test.go`, `counters_test.go`.
+DNS cache entries deliberately carry zero bytes; a DNS lookup is a query signal, not observed
+bandwidth.
+
 ### AV-021 — RADAR dashboard, reports and CSV export
 Build router, device/session and bandwidth overview, time filters, daily summaries, scoped Member My Usage view and export.  
 Done: data provenance/freshness visible; Member only sees explicitly linked usage; sensitive category results remain network aggregates; CSV respects selected range/timezone and authorization scope.
 
+Status: server-side report API implemented. `/api/v1/report` accepts `from`/`to` (RFC3339 or
+`YYYY-MM-DD` in `tz`), applies member identity scoping before range filtering, and returns CSV/MD
+as attachments (`Content-Disposition`). Tests: `apps/radar/internal/server/report_range_test.go`,
+`rbac_isolation_test.go`. The dashboard (`apps/radar-ui/src/App.tsx`, mirrored into the desktop
+shell) now exposes from/to/tz inputs and CSV/Markdown/JSON export buttons; the browser file
+download uses the same authenticated endpoint. `bun run radar-ui:build` and
+`bun run radar-desktop:package` verified after the change.
+
 ### AV-022 — Local packaging, backup/restore and pilot
 Package the agreed desktop OS target, embed UI, add data directory, restart persistence, backup/restore and end-to-end pilot.  
-Done: install → bootstrap → connect router → discover → collect → dashboard → export → restart succeeds.
+Done: install → bootstrap → connect router → discover → collect → dashboard → export → restart succeeds.  
+Status: Windows packaging implemented with a single supported build path, `bun run radar-desktop:package`, which builds the UI, the daemon, and the Wails shell and places `radar.exe` beside `radar-desktop.exe`. Data directory, restart persistence, and backup/restore are implemented (backups omit router credential ciphertext). The end-to-end pilot against a real RouterOS v7 device is **not performed**; it is gated by the same hardware step as AV-017 (D-022).
 
 ## After MVP / expansion
+
+Status of this section: **deferred by design, not started.** These items are sequenced after the MVP baseline and must not be reported as delivered. Each needs an evidence-backed trigger before implementation:
+- AV-023: requires exporter configuration and time-series scale testing; Traffic Flow is explicitly a later telemetry source (D-018).
+- AV-024: requires authorized syslog sources, minimization and retention policy; depends on AV-023 sequencing.
+- AV-025: classification rules already exist for baseline domains, but configurable sources/versioning/expiry are not implemented.
+- AV-026: VPS systemd installer and HTTPS reverse-proxy guidance are not written.
+- AV-027: multi-router grouping/site model is not modeled; current code supports multiple profiles but no site hierarchy.
+- AV-028: edge collector and synchronization are future work.
+- AV-029: PostgreSQL remains gated on measured SQLite limits (D-009).
+- AV-030: retention/export governance and restore drills are not implemented; audit review and release security checks are partial.
 
 ### AV-023 — NetFlow/IPFIX collector
 Add v5/v9/IPFIX ingest with exporter config, sampling metadata and retention.

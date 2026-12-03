@@ -23,6 +23,7 @@ node_modules
 /bin/
 **/bin/
 /apps/radar/data/
+/apps/radar/test-backup.json
 
 # production
 /build
