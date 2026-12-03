@@ -168,18 +168,20 @@ type SuperuserRecord struct {
 
 // RouterProfile describes a persisted router collector target (MikroTik-first, extensible).
 type RouterProfile struct {
-	ID                string `json:"id"`
-	Name              string `json:"name"`
-	Vendor            string `json:"vendor"` // "mikrotik" (primary), extensible
-	Host              string `json:"host"`
-	Protocol          string `json:"protocol"` // "http" or "https"
-	Port              int    `json:"port"`
-	Username          string `json:"username,omitempty"`
-	PasswordEnvVar    string `json:"passwordEnvVar,omitempty"`    // Env var name; never persist raw passwords
-	EncryptedPassword string `json:"encryptedPassword,omitempty"` // Ciphertext at rest; never accepted from clients or returned by the API
-	PollIntervalSec   int    `json:"pollIntervalSec"`
-	Location          string `json:"location,omitempty"`
-	Enabled           bool   `json:"enabled"`
+	ID                string   `json:"id"`
+	SiteID            string   `json:"siteId,omitempty"`
+	Tags              []string `json:"tags,omitempty"`
+	Name              string   `json:"name"`
+	Vendor            string   `json:"vendor"` // "mikrotik" (primary), extensible
+	Host              string   `json:"host"`
+	Protocol          string   `json:"protocol"` // "http" or "https"
+	Port              int      `json:"port"`
+	Username          string   `json:"username,omitempty"`
+	PasswordEnvVar    string   `json:"passwordEnvVar,omitempty"`    // Env var name; never persist raw passwords
+	EncryptedPassword string   `json:"encryptedPassword,omitempty"` // Ciphertext at rest; never accepted from clients or returned by the API
+	PollIntervalSec   int      `json:"pollIntervalSec"`
+	Location          string   `json:"location,omitempty"`
+	Enabled           bool     `json:"enabled"`
 
 	// NetFlow/IPFIX exporter receiver settings (AV-023). NetFlowPort == 0 disables the UDP
 	// listener for this router. NetFlowAllowedCIDRs is an allowlist of exporter sources.
@@ -213,6 +215,15 @@ type EnvMonitorConfig struct {
 
 // StateSnapshot is persisted to disk in offline-first JSON format.
 // New fields use omitempty to remain 100% backward compatible with v0.1.0 snapshots.
+type Site struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	Location    string    `json:"location,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
 type StateSnapshot struct {
 	Version           string            `json:"version"`
 	SavedAt           time.Time         `json:"savedAt"`
@@ -220,6 +231,7 @@ type StateSnapshot struct {
 	Setup             *SetupState       `json:"setup,omitempty"`
 	Superuser         *SuperuserRecord  `json:"superuser,omitempty"`
 	Routers           []RouterProfile   `json:"routers,omitempty"`
+	Sites             []Site            `json:"sites,omitempty"`
 	EnvMonitoring     *EnvMonitorConfig `json:"envMonitoring,omitempty"`
 	Devices           []Device          `json:"devices"`
 	Observations      []Observation     `json:"observations"`

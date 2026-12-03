@@ -92,6 +92,8 @@ func NewHandler(st store.Store) *Handler {
 
 	// AV-019/AV-020: Network Identity, Device Sessions & Traffic (viewer+)
 	h.mux.HandleFunc("/api/v1/routers/", h.handleRouterSubresource)
+	h.mux.HandleFunc("/api/v1/sites", h.handleSites)
+	h.mux.HandleFunc("/api/v1/sites/", h.handleSiteSubresource)
 
 	// AV-025: Versioned classification sources and rules (viewer+ read, admin+ write)
 	h.mux.HandleFunc("/api/v1/classification/sources", h.handleClassificationSources)
@@ -363,7 +365,18 @@ func (h *Handler) handleRouters(w http.ResponseWriter, r *http.Request) {
 		if _, ok := h.requireAuthForViewerPlus(w, r); !ok {
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"routers": h.store.ListRouters()})
+		routers := h.store.ListRouters()
+		if r.URL.Query().Has("siteId") {
+			siteID := strings.TrimSpace(r.URL.Query().Get("siteId"))
+			filtered := make([]model.RouterProfile, 0)
+			for _, profile := range routers {
+				if profile.SiteID == siteID {
+					filtered = append(filtered, profile)
+				}
+			}
+			routers = filtered
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"routers": routers})
 	case http.MethodPost:
 		// Admin+ can create/update routers
 		claims, ok := h.requireAuthForAdminPlus(w, r)

@@ -26,6 +26,7 @@ type MemoryStore struct {
 	superuser      *model.SuperuserRecord
 	users          map[string]*model.User
 	routers        map[string]model.RouterProfile
+	sites          map[string]model.Site
 	envMonitoring  model.EnvMonitorConfig
 	devices        map[string]model.Device
 	observations   []model.Observation
@@ -39,6 +40,7 @@ func New(dataFile string, seedDemo bool) (*MemoryStore, error) {
 	s := &MemoryStore{
 		dataFile:      strings.TrimSpace(dataFile),
 		routers:       make(map[string]model.RouterProfile),
+		sites:         make(map[string]model.Site),
 		users:         make(map[string]*model.User),
 		envMonitoring: DefaultEnvMonitorConfig(now),
 		devices:       make(map[string]model.Device),
@@ -209,6 +211,72 @@ func (s *MemoryStore) VerifySuperuser(username, password string) bool {
 	return auth.VerifyPassword(password, s.superuser.PasswordHash)
 }
 
+// ListSites returns sites sorted by name and ID.
+func (s *MemoryStore) ListSites() []model.Site {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	list := make([]model.Site, 0, len(s.sites))
+	for _, site := range s.sites {
+		list = append(list, site)
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Name == list[j].Name {
+			return list[i].ID < list[j].ID
+		}
+		return list[i].Name < list[j].Name
+	})
+	return list
+}
+
+func (s *MemoryStore) GetSite(id string) (*model.Site, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	site, ok := s.sites[id]
+	if !ok {
+		return nil, nil
+	}
+	return &site, nil
+}
+
+func (s *MemoryStore) UpsertSite(site model.Site) (model.Site, error) {
+	site.ID, site.Name = strings.TrimSpace(site.ID), strings.TrimSpace(site.Name)
+	site.Description, site.Location = strings.TrimSpace(site.Description), strings.TrimSpace(site.Location)
+	if site.ID == "" || site.Name == "" {
+		return model.Site{}, errors.New("site id and name are required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if old, ok := s.sites[site.ID]; ok {
+		site.CreatedAt = old.CreatedAt
+	} else if site.CreatedAt.IsZero() {
+		site.CreatedAt = now
+	}
+	for id, existing := range s.sites {
+		if id != site.ID && existing.Name == site.Name {
+			return model.Site{}, errors.New("site name already exists")
+		}
+	}
+	site.UpdatedAt = now
+	s.sites[site.ID] = site
+	return site, s.persistLocked()
+}
+
+func (s *MemoryStore) DeleteSite(id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.routers {
+		if r.SiteID == id {
+			return false, errors.New("site has assigned routers; move or unassign them before deletion")
+		}
+	}
+	if _, ok := s.sites[id]; !ok {
+		return false, nil
+	}
+	delete(s.sites, id)
+	return true, s.persistLocked()
+}
+
 // ListRouters returns a sorted copy of all configured router profiles.
 func (s *MemoryStore) ListRouters() []model.RouterProfile {
 	s.mu.RLock()
@@ -231,6 +299,12 @@ func (s *MemoryStore) UpsertRouter(profile model.RouterProfile) (model.RouterPro
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if strings.TrimSpace(validated.SiteID) != "" {
+		if _, ok := s.sites[validated.SiteID]; !ok {
+			return model.RouterProfile{}, errors.New("router site does not exist")
+		}
+	}
+	validated.Tags = normalizeTags(validated.Tags)
 	if existing, ok := s.routers[validated.ID]; ok {
 		validated.LastCheckedAt = existing.LastCheckedAt
 		validated.LastCheckOK = existing.LastCheckOK
@@ -433,6 +507,11 @@ func (s *MemoryStore) loadFromDisk() error {
 			s.routers[r.ID] = r
 		}
 	}
+	for _, site := range snap.Sites {
+		if site.ID != "" {
+			s.sites[site.ID] = site
+		}
+	}
 	if snap.Superuser != nil && snap.Superuser.PasswordHash != "" {
 		copied := *snap.Superuser
 		s.superuser = &copied
@@ -476,6 +555,10 @@ func (s *MemoryStore) persistLocked() error {
 	}
 	setupCopy := s.setup
 	envCopy := s.envMonitoring
+	sites := make([]model.Site, 0, len(s.sites))
+	for _, site := range s.sites {
+		sites = append(sites, site)
+	}
 	snap := model.StateSnapshot{
 		Version:       model.Version,
 		SavedAt:       time.Now().UTC(),
@@ -483,6 +566,7 @@ func (s *MemoryStore) persistLocked() error {
 		Setup:         &setupCopy,
 		Superuser:     s.superuser,
 		Routers:       routers,
+		Sites:         sites,
 		EnvMonitoring: &envCopy,
 		Devices:       devices,
 		Observations:  s.observations,
@@ -608,7 +692,19 @@ func (s *MemoryStore) UpdateRouterSourceHealth(routerID, health, lastError strin
 }
 
 func (s *MemoryStore) GetRouterSourceHealth(routerID string) (health string, lastError string, consecutiveFailures int, err error) {
-	return "", "", 0, errors.New("not implemented in MemoryStore")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	r, ok := s.routers[routerID]
+	if !ok {
+		return "unknown", "", 0, nil
+	}
+	if r.LastCheckedAt.IsZero() {
+		return "unknown", "", 0, nil
+	}
+	if r.LastCheckOK {
+		return "healthy", "", 0, nil
+	}
+	return "degraded", r.LastCheckNote, 1, nil
 }
 
 // ============================================================
@@ -624,11 +720,55 @@ func (s *MemoryStore) ListBackupMetadata(limit int) ([]*model.BackupMetadata, er
 }
 
 func (s *MemoryStore) ExportFullSnapshot() (model.StateSnapshot, error) {
-	return model.StateSnapshot{}, errors.New("not implemented in MemoryStore")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	devices := make([]model.Device, 0, len(s.devices))
+	for _, d := range s.devices {
+		devices = append(devices, d)
+	}
+	routers := make([]model.RouterProfile, 0, len(s.routers))
+	for _, r := range s.routers {
+		r.EncryptedPassword = ""
+		routers = append(routers, r)
+	}
+	sites := make([]model.Site, 0, len(s.sites))
+	for _, site := range s.sites {
+		sites = append(sites, site)
+	}
+	setup, env := s.setup, s.envMonitoring
+	return model.StateSnapshot{Version: model.Version, SavedAt: time.Now().UTC(), SeededDemo: s.seededDemo, Setup: &setup,
+		Superuser: s.superuser, Routers: routers, Sites: sites, EnvMonitoring: &env, Devices: devices,
+		Observations: append([]model.Observation(nil), s.observations...)}, nil
 }
 
 func (s *MemoryStore) ImportFullSnapshot(snap model.StateSnapshot) error {
-	return errors.New("not implemented in MemoryStore")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.devices = make(map[string]model.Device, len(snap.Devices))
+	for _, d := range snap.Devices {
+		s.devices[d.ID] = d
+	}
+	s.routers = make(map[string]model.RouterProfile, len(snap.Routers))
+	for _, r := range snap.Routers {
+		s.routers[r.ID] = r
+	}
+	s.sites = make(map[string]model.Site, len(snap.Sites))
+	for _, site := range snap.Sites {
+		s.sites[site.ID] = site
+	}
+	s.observations = append([]model.Observation(nil), snap.Observations...)
+	s.seededDemo = snap.SeededDemo
+	if snap.Setup != nil {
+		s.setup = *snap.Setup
+	}
+	if snap.Superuser != nil {
+		copied := *snap.Superuser
+		s.superuser = &copied
+	}
+	if snap.EnvMonitoring != nil {
+		s.envMonitoring = *snap.EnvMonitoring
+	}
+	return s.persistLocked()
 }
 
 // ============================================================

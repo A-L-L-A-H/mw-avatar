@@ -453,6 +453,41 @@ DROP TABLE IF EXISTS users;
 		`,
 			Checksum: "v8-classification-rule-sources",
 		},
+		{
+			Version:     9,
+			Description: "Sites and router grouping (AV-027)",
+			Up: `
+		CREATE TABLE IF NOT EXISTS sites (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			location TEXT NOT NULL DEFAULT '',
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL
+		);
+		ALTER TABLE routers ADD COLUMN site_id TEXT NOT NULL DEFAULT '';
+		ALTER TABLE routers ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+		CREATE INDEX IF NOT EXISTS idx_routers_site_id ON routers(site_id);
+		`,
+			Down: `
+			-- SQLite cannot drop columns without a table rebuild. Site metadata is additive.
+		`,
+			Checksum: "v9-sites-router-grouping",
+		},
+		{
+			Version:     10,
+			Description: "Site name uniqueness and referential integrity (AV-027)",
+			Up: `
+		-- Enforce unique site names at database level.
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_sites_name ON sites(name);
+		-- Referential integrity is enforced at application layer (DeleteSite refuses when routers reference the site).
+		-- Adding a FOREIGN KEY to existing routers.site_id requires table rebuild in SQLite; migration skipped.
+		`,
+			Down: `
+			DROP INDEX IF EXISTS idx_sites_name;
+		`,
+			Checksum: "v10-site-uniqueness-referential",
+		},
 	}
 }
 

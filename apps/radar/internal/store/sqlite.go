@@ -349,6 +349,13 @@ func (s *SQLiteStore) UpsertRouter(profile model.RouterProfile) (model.RouterPro
 	}
 	validated.RuntimePassword = ""
 
+	if exists, err := s.siteExistsLocked(validated.SiteID); err != nil {
+		return model.RouterProfile{}, fmt.Errorf("validate router site: %w", err)
+	} else if !exists {
+		return model.RouterProfile{}, errors.New("router site does not exist")
+	}
+	validated.Tags = normalizeTags(validated.Tags)
+
 	if existing, ok := s.routers[validated.ID]; ok {
 		validated.LastCheckedAt = existing.LastCheckedAt
 		validated.LastCheckOK = existing.LastCheckOK
@@ -616,7 +623,8 @@ func (s *SQLiteStore) loadFromDB() error {
 		       encrypted_password, poll_interval_sec, location, enabled,
 		       last_checked_at, last_check_ok, last_check_note,
 		       netflow_port, netflow_allowed_cidrs, netflow_retention_days,
-		       syslog_port, syslog_allowed_cidrs, syslog_retention_days
+		       syslog_port, syslog_allowed_cidrs, syslog_retention_days,
+		       site_id, tags
 		FROM routers
 	`)
 	if err != nil {
@@ -631,12 +639,14 @@ func (s *SQLiteStore) loadFromDB() error {
 		var lastCheckNote sql.NullString
 		var netflowAllowedCIDRs sql.NullString
 		var syslogAllowedCIDRs sql.NullString
+		var tags sql.NullString
 		if err := rows.Scan(
 			&r.ID, &r.Name, &r.Vendor, &r.Host, &r.Protocol, &r.Port,
 			&r.Username, &r.PasswordEnvVar, &encryptedPassword, &r.PollIntervalSec, &r.Location,
 			&r.Enabled, &lastCheckedAt, &lastCheckOK, &lastCheckNote,
 			&r.NetFlowPort, &netflowAllowedCIDRs, &r.NetFlowRetentionDays,
 			&r.SyslogPort, &syslogAllowedCIDRs, &r.SyslogRetentionDays,
+			&r.SiteID, &tags,
 		); err != nil {
 			return fmt.Errorf("scan router: %w", err)
 		}
@@ -657,6 +667,9 @@ func (s *SQLiteStore) loadFromDB() error {
 		}
 		if syslogAllowedCIDRs.Valid && strings.TrimSpace(syslogAllowedCIDRs.String) != "" {
 			r.SyslogAllowedCIDRs = strings.Split(syslogAllowedCIDRs.String, ",")
+		}
+		if tags.Valid && strings.TrimSpace(tags.String) != "" {
+			r.Tags = strings.Split(tags.String, ",")
 		}
 		s.routers[r.ID] = r
 	}
@@ -808,9 +821,9 @@ func (s *SQLiteStore) upsertRouterLocked(r *model.RouterProfile) error {
 			encrypted_password, poll_interval_sec, location, enabled,
 			last_checked_at, last_check_ok, last_check_note,
 			netflow_port, netflow_allowed_cidrs, netflow_retention_days,
-			syslog_port, syslog_allowed_cidrs, syslog_retention_days,
+			syslog_port, syslog_allowed_cidrs, syslog_retention_days, site_id, tags,
 			created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			name = excluded.name,
 			vendor = excluded.vendor,
@@ -832,12 +845,15 @@ func (s *SQLiteStore) upsertRouterLocked(r *model.RouterProfile) error {
 			syslog_port = excluded.syslog_port,
 			syslog_allowed_cidrs = excluded.syslog_allowed_cidrs,
 			syslog_retention_days = excluded.syslog_retention_days,
+			site_id = excluded.site_id,
+			tags = excluded.tags,
 			updated_at = excluded.updated_at
 	`, r.ID, r.Name, r.Vendor, r.Host, r.Protocol, r.Port, r.Username, r.PasswordEnvVar,
 		nullIfEmpty(r.EncryptedPassword), r.PollIntervalSec, r.Location, r.Enabled,
 		r.LastCheckedAt, r.LastCheckOK, r.LastCheckNote,
 		r.NetFlowPort, strings.Join(r.NetFlowAllowedCIDRs, ","), r.NetFlowRetentionDays,
-		r.SyslogPort, strings.Join(r.SyslogAllowedCIDRs, ","), r.SyslogRetentionDays, now, now)
+		r.SyslogPort, strings.Join(r.SyslogAllowedCIDRs, ","), r.SyslogRetentionDays,
+		r.SiteID, strings.Join(normalizeTags(r.Tags), ","), now, now)
 	return err
 }
 
@@ -911,6 +927,11 @@ func (s *SQLiteStore) ExportSnapshot() (model.StateSnapshot, error) {
 	setupCopy := s.setup
 	envCopy := s.envMonitoring
 
+	sites, err := querySites(s.db)
+	if err != nil {
+		return model.StateSnapshot{}, fmt.Errorf("load sites: %w", err)
+	}
+
 	return model.StateSnapshot{
 		Version:       model.Version,
 		SavedAt:       time.Now().UTC(),
@@ -918,6 +939,7 @@ func (s *SQLiteStore) ExportSnapshot() (model.StateSnapshot, error) {
 		Setup:         &setupCopy,
 		Superuser:     s.superuser,
 		Routers:       routers,
+		Sites:         sites,
 		EnvMonitoring: &envCopy,
 		Devices:       devices,
 		Observations:  s.observations,
@@ -944,6 +966,9 @@ func (s *SQLiteStore) ImportSnapshot(snap model.StateSnapshot) error {
 	}
 	if _, err := tx.Exec(`DELETE FROM routers`); err != nil {
 		return fmt.Errorf("clear routers: %w", err)
+	}
+	if _, err := tx.Exec(`DELETE FROM sites`); err != nil {
+		return fmt.Errorf("clear sites: %w", err)
 	}
 	if _, err := tx.Exec(`DELETE FROM superusers`); err != nil {
 		return fmt.Errorf("clear superusers: %w", err)
@@ -984,19 +1009,31 @@ func (s *SQLiteStore) ImportSnapshot(snap model.StateSnapshot) error {
 		s.observations = append(s.observations, o)
 	}
 
+	// Import sites before routers so site assignments can be restored.
+	for _, site := range snap.Sites {
+		if strings.TrimSpace(site.ID) == "" || strings.TrimSpace(site.Name) == "" {
+			return errors.New("import site: id and name are required")
+		}
+		if _, err := tx.Exec(`INSERT INTO sites (id, name, description, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			site.ID, site.Name, site.Description, site.Location, site.CreatedAt, site.UpdatedAt); err != nil {
+			return fmt.Errorf("import site %s: %w", site.ID, err)
+		}
+	}
+
 	// Import routers
 	for _, r := range snap.Routers {
 		if _, err := tx.Exec(`
 			INSERT INTO routers (id, name, vendor, host, protocol, port, username, password_env_var,
 				encrypted_password, poll_interval_sec, location, enabled, last_checked_at, last_check_ok, last_check_note,
 				netflow_port, netflow_allowed_cidrs, netflow_retention_days,
-				syslog_port, syslog_allowed_cidrs, syslog_retention_days,
+				syslog_port, syslog_allowed_cidrs, syslog_retention_days, site_id, tags,
 				source_health, last_poll_error, consecutive_failures, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`, r.ID, r.Name, r.Vendor, r.Host, r.Protocol, r.Port, r.Username, r.PasswordEnvVar,
 			r.EncryptedPassword, r.PollIntervalSec, r.Location, r.Enabled, r.LastCheckedAt, r.LastCheckOK, r.LastCheckNote,
 			r.NetFlowPort, strings.Join(r.NetFlowAllowedCIDRs, ","), r.NetFlowRetentionDays,
 			r.SyslogPort, strings.Join(r.SyslogAllowedCIDRs, ","), r.SyslogRetentionDays,
+			r.SiteID, strings.Join(normalizeTags(r.Tags), ","),
 			"unknown", "", 0, now, now); err != nil {
 			return fmt.Errorf("import router %s: %w", r.ID, err)
 		}
@@ -1398,13 +1435,15 @@ func (s *SQLiteStore) GetRouterWithCredentials(routerID string) (*model.RouterPr
 	var encryptedPassword sql.NullString
 	var netflowAllowedCIDRs sql.NullString
 	var syslogAllowedCIDRs sql.NullString
+	var tags sql.NullString
 
 	err := s.db.QueryRow(`
 		SELECT id, name, vendor, host, protocol, port, username, password_env_var,
 		       encrypted_password, poll_interval_sec, location, enabled,
 		       last_checked_at, last_check_ok, last_check_note,
 		       netflow_port, netflow_allowed_cidrs, netflow_retention_days,
-		       syslog_port, syslog_allowed_cidrs, syslog_retention_days
+		       syslog_port, syslog_allowed_cidrs, syslog_retention_days,
+		       site_id, tags
 		FROM routers WHERE id = ?
 	`, routerID).Scan(
 		&r.ID, &r.Name, &r.Vendor, &r.Host, &r.Protocol, &r.Port,
@@ -1413,6 +1452,7 @@ func (s *SQLiteStore) GetRouterWithCredentials(routerID string) (*model.RouterPr
 		&lastCheckedAt, &lastCheckOK, &lastCheckNote,
 		&r.NetFlowPort, &netflowAllowedCIDRs, &r.NetFlowRetentionDays,
 		&r.SyslogPort, &syslogAllowedCIDRs, &r.SyslogRetentionDays,
+		&r.SiteID, &tags,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -1435,6 +1475,9 @@ func (s *SQLiteStore) GetRouterWithCredentials(routerID string) (*model.RouterPr
 	}
 	if syslogAllowedCIDRs.Valid && strings.TrimSpace(syslogAllowedCIDRs.String) != "" {
 		r.SyslogAllowedCIDRs = strings.Split(syslogAllowedCIDRs.String, ",")
+	}
+	if tags.Valid && strings.TrimSpace(tags.String) != "" {
+		r.Tags = strings.Split(tags.String, ",")
 	}
 
 	// Decrypt password if encryption key is available and password exists.
@@ -2023,6 +2066,11 @@ func (s *SQLiteStore) ExportFullSnapshot() (model.StateSnapshot, error) {
 		syslogEvents = append(syslogEvents, e)
 	}
 
+	sites, err := querySites(s.db)
+	if err != nil {
+		return model.StateSnapshot{}, fmt.Errorf("load sites: %w", err)
+	}
+
 	return model.StateSnapshot{
 		Version:           model.Version,
 		SavedAt:           time.Now().UTC(),
@@ -2030,6 +2078,7 @@ func (s *SQLiteStore) ExportFullSnapshot() (model.StateSnapshot, error) {
 		Setup:             &setupCopy,
 		Superuser:         s.superuser,
 		Routers:           routers,
+		Sites:             sites,
 		EnvMonitoring:     &envCopy,
 		Devices:           devices,
 		Observations:      allObservations,
@@ -2056,7 +2105,7 @@ func (s *SQLiteStore) ImportFullSnapshot(snap model.StateSnapshot) error {
 	now := time.Now().UTC()
 
 	// Clear existing data
-	tables := []string{"syslog_events", "flow_records", "traffic_buckets", "device_sessions", "network_identities", "observations", "devices", "routers", "users", "superusers", "env_monitoring", "setup_state", "audit_log", "sessions"}
+	tables := []string{"syslog_events", "flow_records", "traffic_buckets", "device_sessions", "network_identities", "observations", "devices", "routers", "sites", "users", "superusers", "env_monitoring", "setup_state", "audit_log", "sessions"}
 	for _, table := range tables {
 		if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s", table)); err != nil {
 			return fmt.Errorf("clear %s: %w", table, err)
@@ -2090,19 +2139,31 @@ func (s *SQLiteStore) ImportFullSnapshot(snap model.StateSnapshot) error {
 		s.observations = append(s.observations, o)
 	}
 
+	// Import sites before routers so site assignments can be restored.
+	for _, site := range snap.Sites {
+		if strings.TrimSpace(site.ID) == "" || strings.TrimSpace(site.Name) == "" {
+			return errors.New("import site: id and name are required")
+		}
+		if _, err := tx.Exec(`INSERT INTO sites (id, name, description, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			site.ID, site.Name, site.Description, site.Location, site.CreatedAt, site.UpdatedAt); err != nil {
+			return fmt.Errorf("import site %s: %w", site.ID, err)
+		}
+	}
+
 	// Import routers
 	for _, r := range snap.Routers {
 		if _, err := tx.Exec(`
 			INSERT INTO routers (id, name, vendor, host, protocol, port, username, password_env_var,
 				encrypted_password, poll_interval_sec, location, enabled, last_checked_at, last_check_ok, last_check_note,
 				netflow_port, netflow_allowed_cidrs, netflow_retention_days,
-				syslog_port, syslog_allowed_cidrs, syslog_retention_days,
+				syslog_port, syslog_allowed_cidrs, syslog_retention_days, site_id, tags,
 				source_health, last_poll_error, consecutive_failures, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`, r.ID, r.Name, r.Vendor, r.Host, r.Protocol, r.Port, r.Username, r.PasswordEnvVar,
 			r.EncryptedPassword, r.PollIntervalSec, r.Location, r.Enabled, r.LastCheckedAt, r.LastCheckOK, r.LastCheckNote,
 			r.NetFlowPort, strings.Join(r.NetFlowAllowedCIDRs, ","), r.NetFlowRetentionDays,
 			r.SyslogPort, strings.Join(r.SyslogAllowedCIDRs, ","), r.SyslogRetentionDays,
+			r.SiteID, strings.Join(normalizeTags(r.Tags), ","),
 			"unknown", "", 0, now, now); err != nil {
 			return fmt.Errorf("import router %s: %w", r.ID, err)
 		}

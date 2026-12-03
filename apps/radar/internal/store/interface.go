@@ -28,6 +28,12 @@ type Store interface {
 	VerifyUserPassword(username, password string) bool
 	LinkUserToNetworkIdentity(userID, networkIdentityID string) error
 
+	// Site management (AV-027)
+	ListSites() []model.Site
+	GetSite(id string) (*model.Site, error)
+	UpsertSite(site model.Site) (model.Site, error)
+	DeleteSite(id string) (bool, error)
+
 	// Router management
 	ListRouters() []model.RouterProfile
 	UpsertRouter(profile model.RouterProfile) (model.RouterProfile, error)
