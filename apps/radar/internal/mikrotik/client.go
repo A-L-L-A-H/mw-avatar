@@ -109,6 +109,9 @@ func (c *Client) FetchDHCPLeases(ctx context.Context) ([]model.Device, error) {
 }
 
 // FetchDNSCache reads /rest/ip/dns/cache from RouterOS and maps entries to observations.
+// A cache entry is a query signal, not a traffic measurement: RouterOS does not report bytes
+// per cache entry, so RxBytes/TxBytes stay zero rather than carrying invented values that
+// would be summed into dashboard traffic totals.
 func (c *Client) FetchDNSCache(ctx context.Context, routerName string) ([]model.Observation, error) {
 	var raw []routerDNSEntry
 	if err := c.getJSON(ctx, "/rest/ip/dns/cache", &raw); err != nil {
@@ -133,13 +136,22 @@ func (c *Client) FetchDNSCache(ctx context.Context, routerName string) ([]model.
 			MatchedRule: cls.MatchedRule,
 			Protocol:    "DNS",
 			Port:        53,
-			RxBytes:     4096,
-			TxBytes:     1024,
 			SignalType:  "dns",
 			Router:      routerName,
 		})
 	}
 	return obs, nil
+}
+
+// HTTPStatusError reports a non-2xx response from the RouterOS REST API so callers can map
+// the failure to actionable operator guidance instead of printing a bare status code.
+type HTTPStatusError struct {
+	StatusCode int
+	Endpoint   string
+}
+
+func (e *HTTPStatusError) Error() string {
+	return fmt.Sprintf("RouterOS API returned HTTP %d for %s", e.StatusCode, e.Endpoint)
 }
 
 func (c *Client) getJSON(ctx context.Context, endpoint string, out any) error {
@@ -158,8 +170,16 @@ func (c *Client) getJSON(ctx context.Context, endpoint string, out any) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("RouterOS API returned HTTP %d", resp.StatusCode)
+		return &HTTPStatusError{StatusCode: resp.StatusCode, Endpoint: endpoint}
 	}
 	limited := io.LimitReader(resp.Body, maxRouterResponseBytes)
-	return json.NewDecoder(limited).Decode(out)
+	if err := json.NewDecoder(limited).Decode(out); err != nil {
+		// RouterOS answers a disabled/incompatible REST service with an HTML page, which
+		// surfaces here as a JSON syntax error. Say that instead of leaking "invalid character '<'".
+		if _, ok := err.(*json.SyntaxError); ok {
+			return fmt.Errorf("RouterOS returned a non-JSON response for %s (REST API requires RouterOS v7 with the HTTP/HTTPS service enabled): %w", endpoint, err)
+		}
+		return err
+	}
+	return nil
 }
