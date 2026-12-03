@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { apiErrorResponse, createRequestId, extractClientIp } from '@/lib/api-kit'
+import { forwardCaloDaemonJson, tryCaloGoDaemon } from '@/lib/calo-daemon-bridge'
 import { CALO_ALIASES, normalizeGuestKey } from '@/lib/calo-engine'
 import {
   buildCaloHeaders,
@@ -31,6 +32,22 @@ const PUBLIC_CALO_ALIASES = CALO_ALIASES.map((alias) => ({
 }))
 
 export async function GET(request: NextRequest) {
+  const daemonRes = await tryCaloGoDaemon('/v1/keys/quota', undefined, undefined, 2500)
+  if (daemonRes && daemonRes.ok) {
+    const daemonQuota = (await daemonRes.json().catch(() => null)) as Record<string, unknown> | null
+    return NextResponse.json(
+      {
+        mode: 'go-daemon',
+        architecture: 'mixture-of-experts',
+        streaming: true,
+        aliases: PUBLIC_CALO_ALIASES,
+        quota: daemonQuota?.quota ?? daemonQuota,
+        traces: daemonQuota?.traces ?? [],
+      },
+      { headers: { 'Cache-Control': 'no-store, max-age=0', 'X-Calo-Mode': 'go-daemon' } },
+    )
+  }
+
   const rawKey = request.nextUrl.searchParams.get('key')
   const store = getCaloStore()
   const key = rawKey ? normalizeGuestKey(rawKey) : mintServerGuestKey().key
@@ -103,6 +120,40 @@ export async function POST(request: NextRequest) {
     const prompt = typeof payload.prompt === 'string' ? payload.prompt : ''
     const simulateOutage = payload.simulateOutage === true
     const locale = payload.locale === 'en' ? 'en' : 'id'
+
+    const daemonRes = await tryCaloGoDaemon(
+      '/v1/chat/completions',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(guestKey && guestKey !== 'calo-guest-public'
+            ? { Authorization: `Bearer ${guestKey}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          model: aliasId,
+          messages: prompt ? [{ role: 'user', content: prompt }] : [],
+          simulate_outage: simulateOutage,
+        }),
+      },
+      undefined,
+      15_000,
+    )
+    if (daemonRes) {
+      const forwarded = await forwardCaloDaemonJson(daemonRes, 'Failed to route CALO request.')
+      return NextResponse.json(
+        {
+          ...forwarded.body,
+          requestId,
+          ...(forwarded.status === 200 ? { traces: getRecentCaloTraces() } : {}),
+        },
+        {
+          status: forwarded.status,
+          headers: { 'Cache-Control': 'no-store, max-age=0', 'X-Request-Id': requestId },
+        },
+      )
+    }
 
     const result = await executeCaloCompletion({
       guestKey,
