@@ -27,6 +27,8 @@ import (
 	"github.com/avatar-workshop/radar/internal/router"
 	"github.com/avatar-workshop/radar/internal/server"
 	"github.com/avatar-workshop/radar/internal/store"
+	"github.com/avatar-workshop/radar/internal/syslog"
+	"github.com/google/uuid"
 )
 
 func main() {
@@ -206,7 +208,12 @@ func startRouterPoller(ctx context.Context, st *store.SQLiteStore, fallbackInter
 	flowListeners := make(map[string]net.PacketConn)
 	startNetFlowListener(ctx, st, flowCollectors, flowListeners)
 
-	// AV-023: hourly cleanup of flow records older than each router's retention window.
+	// AV-024: per-router syslog UDP receivers, gated by SyslogPort and source allowlists.
+	syslogListeners := make(map[string]net.PacketConn)
+	startSyslogListener(ctx, st, syslogListeners)
+
+	// AV-023/AV-024: hourly cleanup of flow records and syslog events outside each router's
+	// configured retention window.
 	retentionTicker := time.NewTicker(1 * time.Hour)
 	defer retentionTicker.Stop()
 
@@ -216,9 +223,17 @@ func startRouterPoller(ctx context.Context, st *store.SQLiteStore, fallbackInter
 			for _, conn := range flowListeners {
 				_ = conn.Close()
 			}
+			for _, conn := range syslogListeners {
+				_ = conn.Close()
+			}
 			return
 
 		case <-ticker.C:
+			// Reconcile receivers so routers added, disabled, or reconfigured while the daemon
+			// runs start or stop their UDP sockets without a restart.
+			startNetFlowListener(ctx, st, flowCollectors, flowListeners)
+			startSyslogListener(ctx, st, syslogListeners)
+
 			now := time.Now()
 			for _, profile := range st.ListRouters() {
 				if !profile.Enabled {
@@ -351,34 +366,53 @@ func startRouterPoller(ctx context.Context, st *store.SQLiteStore, fallbackInter
 
 		case <-retentionTicker.C:
 			enforceFlowRetention(st)
+			enforceSyslogRetention(st)
 		}
 	}
 }
 
-// startNetFlowListener opens one UDP socket per configured router and feeds packets into a
+// startNetFlowListener reconciles one UDP socket per configured router and feeds packets into a
 // dedicated collector. CIDR allowlists are checked on each packet against the source address.
+// It is safe to call repeatedly: routers added or removed while the daemon runs are picked up on
+// the next reconcile instead of requiring a restart.
 func startNetFlowListener(ctx context.Context, st *store.SQLiteStore, collectors map[string]*netflow.NetFlowCollector, conns map[string]net.PacketConn) {
+	desired := make(map[string]model.RouterProfile)
 	for _, profile := range st.ListRouters() {
-		if profile.NetFlowPort <= 0 {
+		if profile.NetFlowPort > 0 && profile.Enabled {
+			desired[profile.ID] = profile
+		}
+	}
+	// Close receivers whose router lost its NetFlow configuration, was disabled, or was deleted.
+	for routerID, conn := range conns {
+		if _, ok := desired[routerID]; ok {
+			continue
+		}
+		_ = conn.Close()
+		delete(conns, routerID)
+		delete(collectors, routerID)
+	}
+
+	for routerID, profile := range desired {
+		if _, ok := conns[routerID]; ok {
 			continue
 		}
 		addr := fmt.Sprintf("0.0.0.0:%d", profile.NetFlowPort)
 		conn, err := net.ListenPacket("udp", addr)
 		if err != nil {
-			fmt.Printf("netflow: router %s port %d: %v\n", profile.ID, profile.NetFlowPort, err)
+			fmt.Printf("netflow: router %s port %d: %v\n", routerID, profile.NetFlowPort, err)
 			continue
 		}
-		conns[profile.ID] = conn
+		conns[routerID] = conn
 
-		collector := netflow.NewNetFlowCollector(profile.ID, nil)
+		collector := netflow.NewNetFlowCollector(routerID, nil)
 		collector.SetStore(st)
-		collectors[profile.ID] = collector
+		collectors[routerID] = collector
 
 		var allowed []*net.IPNet
 		for _, cidr := range profile.NetFlowAllowedCIDRs {
 			_, parsed, err := net.ParseCIDR(strings.TrimSpace(cidr))
 			if err != nil {
-				fmt.Printf("netflow: router %s invalid CIDR %q: %v\n", profile.ID, cidr, err)
+				fmt.Printf("netflow: router %s invalid CIDR %q: %v\n", routerID, cidr, err)
 				continue
 			}
 			allowed = append(allowed, parsed)
@@ -415,7 +449,7 @@ func startNetFlowListener(ctx context.Context, st *store.SQLiteStore, collectors
 					fmt.Printf("netflow: %s packet from %s: %v\n", routerID, remote, err)
 				}
 			}
-		}(profile.ID, conn, collector, allowed)
+		}(routerID, conn, collector, allowed)
 	}
 }
 
@@ -430,6 +464,109 @@ func enforceFlowRetention(st *store.SQLiteStore) {
 		deleted := st.DeleteFlowRecordsBefore(profile.ID, cutoff)
 		if deleted > 0 {
 			fmt.Printf("netflow: router %s removed %d expired flow record(s)\n", profile.ID, deleted)
+		}
+	}
+}
+
+// startSyslogListener opens one UDP socket per configured router and persists minimized
+// events. Source allowlists are enforced exactly like the NetFlow receiver.
+func startSyslogListener(ctx context.Context, st *store.SQLiteStore, conns map[string]net.PacketConn) {
+	desired := make(map[string]model.RouterProfile)
+	for _, profile := range st.ListRouters() {
+		if profile.SyslogPort > 0 && profile.Enabled {
+			desired[profile.ID] = profile
+		}
+	}
+	for routerID, conn := range conns {
+		if _, ok := desired[routerID]; ok {
+			continue
+		}
+		_ = conn.Close()
+		delete(conns, routerID)
+	}
+
+	for routerID, profile := range desired {
+		if _, ok := conns[routerID]; ok {
+			continue
+		}
+		addr := fmt.Sprintf("0.0.0.0:%d", profile.SyslogPort)
+		conn, err := net.ListenPacket("udp", addr)
+		if err != nil {
+			fmt.Printf("syslog: router %s port %d: %v\n", routerID, profile.SyslogPort, err)
+			continue
+		}
+		conns[routerID] = conn
+
+		var allowed []*net.IPNet
+		for _, cidr := range profile.SyslogAllowedCIDRs {
+			_, parsed, err := net.ParseCIDR(strings.TrimSpace(cidr))
+			if err != nil {
+				fmt.Printf("syslog: router %s invalid CIDR %q: %v\n", routerID, cidr, err)
+				continue
+			}
+			allowed = append(allowed, parsed)
+		}
+
+		go func(routerID string, conn net.PacketConn, allowed []*net.IPNet) {
+			buf := make([]byte, 65536)
+			for {
+				n, remote, err := conn.ReadFrom(buf)
+				if err != nil {
+					if ctx.Err() == nil {
+						fmt.Printf("syslog: %s listener stopped: %v\n", routerID, err)
+					}
+					return
+				}
+				host, _, err := net.SplitHostPort(remote.String())
+				if err != nil {
+					continue
+				}
+				if len(allowed) > 0 {
+					ip := net.ParseIP(host)
+					permitted := false
+					for _, network := range allowed {
+						if network.Contains(ip) {
+							permitted = true
+							break
+						}
+					}
+					if !permitted {
+						continue
+					}
+				}
+				receivedAt := time.Now().UTC()
+				event, err := syslog.ParseMessage(string(buf[:n]), receivedAt)
+				if err != nil {
+					continue
+				}
+				st.UpsertSyslogEvents([]model.SyslogEvent{{
+					ID:         uuid.NewString(),
+					RouterID:   routerID,
+					SourceIP:   host,
+					Facility:   event.Facility,
+					Severity:   event.Severity,
+					Timestamp:  event.Timestamp,
+					Hostname:   event.Hostname,
+					AppName:    event.AppName,
+					Message:    event.Message,
+					ReceivedAt: receivedAt,
+					CreatedAt:  receivedAt,
+				}})
+			}
+		}(profile.ID, conn, allowed)
+	}
+}
+
+// enforceSyslogRetention deletes syslog events outside each router's configured retention window.
+func enforceSyslogRetention(st *store.SQLiteStore) {
+	for _, profile := range st.ListRouters() {
+		if profile.SyslogRetentionDays <= 0 {
+			continue
+		}
+		cutoff := time.Now().UTC().AddDate(0, 0, -profile.SyslogRetentionDays)
+		deleted := st.DeleteSyslogEventsBefore(profile.ID, cutoff)
+		if deleted > 0 {
+			fmt.Printf("syslog: router %s removed %d expired event(s)\n", profile.ID, deleted)
 		}
 	}
 }

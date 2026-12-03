@@ -646,3 +646,35 @@ func (s *MemoryStore) GetFlowRecords(routerID, exporterID string, limit int) ([]
 func (s *MemoryStore) GetFlowRecordsByTime(routerID string, start, end time.Time, limit int) ([]*model.FlowRecord, error) {
 	return nil, errors.New("not implemented in MemoryStore")
 }
+
+func (s *MemoryStore) UpsertSyslogEvents(events []model.SyslogEvent) int { return 0 }
+
+func (s *MemoryStore) GetSyslogEvents(routerID string, severity *int, limit int) ([]*model.SyslogEvent, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetSyslogEventsByTime(routerID string, start, end time.Time, severity *int, limit int) ([]*model.SyslogEvent, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) DeleteSyslogEventsBefore(routerID string, cutoff time.Time) int { return 0 }
+
+// AV-025 classification sources are not persisted by the in-memory store; the classifier
+// falls back to its compiled default table.
+func (s *MemoryStore) UpsertClassificationSource(source model.ClassificationSource) error {
+	return errors.New("classification sources are not implemented in MemoryStore")
+}
+func (s *MemoryStore) ListClassificationSources(includeDisabled bool) ([]model.ClassificationSource, error) {
+	return nil, nil
+}
+func (s *MemoryStore) GetClassificationSource(id string) (*model.ClassificationSource, error) {
+	return nil, nil
+}
+func (s *MemoryStore) DeleteClassificationSource(id string) (bool, error) { return false, nil }
+func (s *MemoryStore) UpsertClassificationRule(rule model.ClassificationRule) error {
+	return errors.New("classification rules are not implemented in MemoryStore")
+}
+func (s *MemoryStore) DeleteClassificationRule(id string) (bool, error) { return false, nil }
+func (s *MemoryStore) ActiveClassificationRules(now time.Time) ([]model.ClassificationRule, error) {
+	return nil, nil
+}

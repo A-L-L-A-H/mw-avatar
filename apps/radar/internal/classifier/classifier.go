@@ -2,6 +2,7 @@ package classifier
 
 import (
 	"strings"
+	"sync/atomic"
 
 	"github.com/avatar-workshop/radar/internal/model"
 )
@@ -104,8 +105,28 @@ func NormalizeDomain(raw string) string {
 	return d
 }
 
-// Classify categorizes an observable domain name strictly from suffix metadata.
+// defaultEngine is the process-wide rule set used by the collection paths, which classify
+// domains without holding a Handler. Sharing one engine means an operator's configured source
+// takes effect for newly collected observations, not only for the classify API.
+var defaultEngine atomic.Pointer[Engine]
+
+// SetDefaultEngine installs the process-wide engine used by Classify.
+func SetDefaultEngine(e *Engine) {
+	defaultEngine.Store(e)
+}
+
+// Classify categorizes an observable domain using the process-wide engine when one is
+// installed, and the compiled built-in table otherwise.
 func Classify(rawDomain string) model.ClassificationResult {
+	if e := defaultEngine.Load(); e != nil {
+		return e.Classify(rawDomain)
+	}
+	return classifyBuiltin(rawDomain)
+}
+
+// classifyBuiltin applies only the compiled default table. Engine.Classify calls it after its
+// configured rules, so it must not consult the process-wide engine.
+func classifyBuiltin(rawDomain string) model.ClassificationResult {
 	norm := NormalizeDomain(rawDomain)
 	if norm == "" {
 		return model.ClassificationResult{
@@ -118,7 +139,7 @@ func Classify(rawDomain string) model.ClassificationResult {
 		}
 	}
 
-	if strings.HasSuffix(norm, ".local") || strings.HasSuffix(norm, ".lan") || strings.HasSuffix(norm, ".internal") || norm == "router.lan" {
+	if isLocalName(norm) {
 		return model.ClassificationResult{
 			Domain:      rawDomain,
 			Normalized:  norm,
@@ -150,4 +171,12 @@ func Classify(rawDomain string) model.ClassificationResult {
 		Confidence:  "low",
 		Note:        "No built-in domain signature matched; recorded as observable metadata.",
 	}
+}
+
+// isLocalName reports whether a normalized name is a local-network hostname.
+func isLocalName(norm string) bool {
+	return strings.HasSuffix(norm, ".local") ||
+		strings.HasSuffix(norm, ".lan") ||
+		strings.HasSuffix(norm, ".internal") ||
+		norm == "router.lan"
 }

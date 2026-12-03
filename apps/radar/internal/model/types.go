@@ -60,6 +60,40 @@ type ClassificationResult struct {
 	MatchedRule string `json:"matchedRule"`
 	Confidence  string `json:"confidence"`
 	Note        string `json:"note"`
+	// Source records which rule source produced the match, or "builtin" for the compiled
+	// default table. SourceVersion makes an old classification explainable after a source
+	// is edited, and ExpiresAt tells consumers when the evidence must be re-checked.
+	Source        string     `json:"source,omitempty"`
+	SourceVersion string     `json:"sourceVersion,omitempty"`
+	ExpiresAt     *time.Time `json:"expiresAt,omitempty"`
+}
+
+// ClassificationSource is a versioned, attributable set of domain rules. The label is a
+// plain provenance record: RADAR cannot verify that a third-party list is accurate, so the
+// authority field states where the list came from rather than claiming correctness.
+type ClassificationSource struct {
+	ID        string               `json:"id"`
+	Name      string               `json:"name"`
+	Version   string               `json:"version"`
+	Kind      string               `json:"kind"`
+	Authority string               `json:"authority"`
+	Enabled   bool                 `json:"enabled"`
+	ExpiresAt *time.Time           `json:"expiresAt,omitempty"`
+	UpdatedAt time.Time            `json:"updatedAt"`
+	CreatedAt time.Time            `json:"createdAt"`
+	Rules     []ClassificationRule `json:"rules,omitempty"`
+}
+
+// ClassificationRule is one domain-suffix mapping inside a source.
+type ClassificationRule struct {
+	ID         string     `json:"id"`
+	SourceID   string     `json:"sourceId"`
+	Suffix     string     `json:"suffix"`
+	Category   string     `json:"category"`
+	Confidence string     `json:"confidence"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+	CreatedAt  time.Time  `json:"createdAt"`
 }
 
 // Overview is the complete snapshot served by /api/v1/overview.
@@ -153,6 +187,11 @@ type RouterProfile struct {
 	NetFlowAllowedCIDRs  []string `json:"netflowAllowedCidrs,omitempty"`
 	NetFlowRetentionDays int      `json:"netflowRetentionDays,omitempty"`
 
+	// Syslog receiver settings (AV-024). SyslogPort == 0 disables the listener.
+	SyslogPort          int      `json:"syslogPort,omitempty"`
+	SyslogAllowedCIDRs  []string `json:"syslogAllowedCidrs,omitempty"`
+	SyslogRetentionDays int      `json:"syslogRetentionDays,omitempty"`
+
 	LastCheckedAt time.Time `json:"lastCheckedAt,omitempty"`
 	LastCheckOK   bool      `json:"lastCheckOk"`
 	LastCheckNote string    `json:"lastCheckNote,omitempty"`
@@ -189,6 +228,7 @@ type StateSnapshot struct {
 	DeviceSessions    []DeviceSession   `json:"deviceSessions,omitempty"`
 	TrafficBuckets    []TrafficBucket   `json:"trafficBuckets,omitempty"`
 	FlowRecords       []FlowRecord      `json:"flowRecords,omitempty"`
+	SyslogEvents      []SyslogEvent     `json:"syslogEvents,omitempty"`
 }
 
 // AuditLogEntry represents an audit log entry for privileged actions.
@@ -412,6 +452,22 @@ type FlowRecord struct {
 	SamplingRate    int       `json:"samplingRate"`
 	ObservationTime time.Time `json:"observationTime"`
 	CreatedAt       time.Time `json:"createdAt"`
+}
+
+// SyslogEvent is a minimized network event received from an authorized syslog exporter.
+// Messages are bounded and must never be treated as payload or content inspection data.
+type SyslogEvent struct {
+	ID         string    `json:"id"`
+	RouterID   string    `json:"routerId"`
+	SourceIP   string    `json:"sourceIp"`
+	Facility   int       `json:"facility"`
+	Severity   int       `json:"severity"`
+	Timestamp  time.Time `json:"timestamp"`
+	Hostname   string    `json:"hostname,omitempty"`
+	AppName    string    `json:"appName,omitempty"`
+	Message    string    `json:"message"`
+	ReceivedAt time.Time `json:"receivedAt"`
+	CreatedAt  time.Time `json:"createdAt"`
 }
 
 // BackupMetadata represents a backup record.

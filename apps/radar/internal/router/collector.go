@@ -113,6 +113,17 @@ func ValidateProfile(in model.RouterProfile) (model.RouterProfile, error) {
 	if out.NetFlowRetentionDays < 0 || out.NetFlowRetentionDays > 3650 {
 		return out, errors.New("netflowRetentionDays must be between 0 and 3650")
 	}
+	if out.SyslogPort < 0 || out.SyslogPort > 65535 {
+		return out, errors.New("syslogPort must be between 0 and 65535")
+	}
+	for _, cidr := range out.SyslogAllowedCIDRs {
+		if _, _, err := net.ParseCIDR(strings.TrimSpace(cidr)); err != nil {
+			return out, fmt.Errorf("invalid syslogAllowedCIDRs entry %q: %w", cidr, err)
+		}
+	}
+	if out.SyslogRetentionDays < 0 || out.SyslogRetentionDays > 3650 {
+		return out, errors.New("syslogRetentionDays must be between 0 and 3650")
+	}
 	if out.ID == "" {
 		slug := strings.Map(func(r rune) rune {
 			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {

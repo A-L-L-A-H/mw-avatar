@@ -406,6 +406,53 @@ DROP TABLE IF EXISTS users;
 		`,
 			Checksum: "v6-netflow-receiver-syslog-events",
 		},
+		{
+			Version:     7,
+			Description: "Syslog receiver settings (AV-024)",
+			Up: `
+		ALTER TABLE routers ADD COLUMN syslog_port INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE routers ADD COLUMN syslog_allowed_cidrs TEXT NOT NULL DEFAULT '';
+		ALTER TABLE routers ADD COLUMN syslog_retention_days INTEGER NOT NULL DEFAULT 0;
+		`,
+			Down: `
+		-- SQLite cannot drop columns without a table rebuild; settings are additive and harmless.
+		`,
+			Checksum: "v7-syslog-receiver-settings",
+		},
+		{
+			Version:     8,
+			Description: "Configurable classification rule sources (AV-025)",
+			Up: `
+		CREATE TABLE IF NOT EXISTS classification_sources (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			version TEXT NOT NULL,
+			kind TEXT NOT NULL,
+			authority TEXT NOT NULL,
+			enabled INTEGER NOT NULL DEFAULT 1,
+			expires_at DATETIME,
+			updated_at DATETIME NOT NULL,
+			created_at DATETIME NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS classification_rules (
+			id TEXT PRIMARY KEY,
+			source_id TEXT NOT NULL,
+			suffix TEXT NOT NULL,
+			category TEXT NOT NULL,
+			confidence TEXT NOT NULL DEFAULT 'medium',
+			expires_at DATETIME,
+			updated_at DATETIME NOT NULL,
+			created_at DATETIME NOT NULL,
+			UNIQUE (source_id, suffix)
+		);
+		CREATE INDEX IF NOT EXISTS idx_classification_rules_suffix ON classification_rules(suffix);
+		CREATE INDEX IF NOT EXISTS idx_classification_rules_source ON classification_rules(source_id);
+		`,
+			Down: `
+		-- SQLite cannot drop tables without rebuilding; rule data is additive.
+		`,
+			Checksum: "v8-classification-rule-sources",
+		},
 	}
 }
 

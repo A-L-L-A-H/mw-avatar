@@ -43,6 +43,9 @@ type Handler struct {
 	sessions  *auth.SessionManager
 	startedAt time.Time
 	mux       *http.ServeMux
+	// classifier holds the compiled rule set. Configured sources are layered over the
+	// built-in table so an operator's rules apply without a rebuild.
+	classifier *classifier.Engine
 }
 
 // NewHandler constructs the HTTP API router backed by the local store.
@@ -52,11 +55,13 @@ func NewHandler(st store.Store) *Handler {
 		panic("radar: failed to initialize session manager: " + err.Error())
 	}
 	h := &Handler{
-		store:     st,
-		sessions:  sessions,
-		startedAt: time.Now().UTC(),
-		mux:       http.NewServeMux(),
+		store:      st,
+		sessions:   sessions,
+		startedAt:  time.Now().UTC(),
+		mux:        http.NewServeMux(),
+		classifier: classifier.NewEngine(nil, nil),
 	}
+	h.reloadClassifier()
 	// Core telemetry & analytics routes (existing v0.1.0 contract preserved)
 	h.mux.HandleFunc("/api/v1/health", h.handleHealth)
 	h.mux.HandleFunc("/api/v1/overview", h.handleOverview)
@@ -87,6 +92,10 @@ func NewHandler(st store.Store) *Handler {
 
 	// AV-019/AV-020: Network Identity, Device Sessions & Traffic (viewer+)
 	h.mux.HandleFunc("/api/v1/routers/", h.handleRouterSubresource)
+
+	// AV-025: Versioned classification sources and rules (viewer+ read, admin+ write)
+	h.mux.HandleFunc("/api/v1/classification/sources", h.handleClassificationSources)
+	h.mux.HandleFunc("/api/v1/classification/sources/", h.handleClassificationSource)
 
 	// AV-022: Backup/Restore (admin+ for backup, superadmin for restore)
 	h.mux.HandleFunc("/api/v1/backup", h.handleBackup)
@@ -707,7 +716,25 @@ func (h *Handler) handleClassify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "domain must be between 1 and 253 characters")
 		return
 	}
-	writeJSON(w, http.StatusOK, classifier.Classify(domain))
+	writeJSON(w, http.StatusOK, h.classifier.Classify(domain))
+}
+
+// reloadClassifier refreshes the compiled rule set from the store. A store read failure keeps
+// the previous rule set rather than silently degrading to built-ins, and is reported by the
+// classification endpoints through the source list.
+func (h *Handler) reloadClassifier() {
+	sources, err := h.store.ListClassificationSources(false)
+	if err != nil {
+		return
+	}
+	rules, err := h.store.ActiveClassificationRules(time.Now().UTC())
+	if err != nil {
+		return
+	}
+	h.classifier.Reload(sources, rules)
+	// Publish the same rule set process-wide so newly collected observations use the
+	// operator's configured sources, not just the classify API.
+	classifier.SetDefaultEngine(h.classifier)
 }
 
 func (h *Handler) handleReport(w http.ResponseWriter, r *http.Request) {
@@ -1069,6 +1096,12 @@ func (h *Handler) handleRouterSubresource(w http.ResponseWriter, r *http.Request
 		} else {
 			h.handleRouterFlows(w, r, routerID)
 		}
+	case "syslog":
+		if r.URL.Query().Has("from") || r.URL.Query().Has("to") {
+			h.handleRouterSyslogByTime(w, r, routerID)
+		} else {
+			h.handleRouterSyslog(w, r, routerID)
+		}
 	default:
 		writeError(w, http.StatusNotFound, "unknown router resource: "+resource)
 	}
@@ -1224,6 +1257,96 @@ func (h *Handler) handleRouterFlowsByTime(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"flowRecords": records})
+}
+
+// parseSeverityQuery reads the optional severity filter (0-7) from the request.
+func parseSeverityQuery(r *http.Request) (*int, bool) {
+	raw := strings.TrimSpace(r.URL.Query().Get("severity"))
+	if raw == "" {
+		return nil, true
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 0 || value > 7 {
+		return nil, false
+	}
+	return &value, true
+}
+
+// handleRouterSyslog handles minimized syslog event queries for a router.
+func (h *Handler) handleRouterSyslog(w http.ResponseWriter, r *http.Request, routerID string) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	limit := 100
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 1000 {
+			limit = parsed
+		}
+	}
+	severity, ok := parseSeverityQuery(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid 'severity', expected 0-7")
+		return
+	}
+	events, err := h.store.GetSyslogEvents(routerID, severity, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"syslogEvents": events})
+}
+
+// handleRouterSyslogByTime handles syslog queries restricted to an RFC3339 window.
+func (h *Handler) handleRouterSyslogByTime(w http.ResponseWriter, r *http.Request, routerID string) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	limit := 100
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 1000 {
+			limit = parsed
+		}
+	}
+	severity, ok := parseSeverityQuery(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid 'severity', expected 0-7")
+		return
+	}
+	var from, to time.Time
+	if raw := r.URL.Query().Get("from"); raw != "" {
+		parsed, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid 'from' time format, use RFC3339")
+			return
+		}
+		from = parsed
+	}
+	if raw := r.URL.Query().Get("to"); raw != "" {
+		parsed, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid 'to' time format, use RFC3339")
+			return
+		}
+		to = parsed
+	}
+	if from.IsZero() {
+		from = time.Now().UTC().Add(-24 * time.Hour)
+	}
+	if to.IsZero() {
+		to = time.Now().UTC()
+	}
+	if to.Before(from) {
+		writeError(w, http.StatusBadRequest, "invalid range: to must not be before from")
+		return
+	}
+	events, err := h.store.GetSyslogEventsByTime(routerID, from, to, severity, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"syslogEvents": events})
 }
 
 // handleBackup creates a full database backup
@@ -1406,4 +1529,210 @@ func randomString(n int) string {
 		b[i] = letters[rand.Intn(len(letters))]
 	}
 	return string(b)
+}
+
+// --- AV-025: classification source management ---
+
+// handleClassificationSources lists and creates rule sources. A source is a named, versioned
+// set of domain rules with an authority label; RADAR records provenance and never claims that
+// a third-party list is accurate.
+func (h *Handler) handleClassificationSources(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		if _, ok := h.requireAuthForViewerPlus(w, r); !ok {
+			return
+		}
+		includeDisabled := r.URL.Query().Get("includeDisabled") == "true"
+		sources, err := h.store.ListClassificationSources(includeDisabled)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if sources == nil {
+			sources = []model.ClassificationSource{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sources": sources})
+
+	case http.MethodPost:
+		claims, ok := h.requireAuthForAdminPlus(w, r)
+		if !ok {
+			return
+		}
+		var req struct {
+			model.ClassificationSource
+			Rules []struct {
+				Suffix     string     `json:"suffix"`
+				Category   string     `json:"category"`
+				Confidence string     `json:"confidence"`
+				ExpiresAt  *time.Time `json:"expiresAt"`
+			} `json:"rules"`
+		}
+		if err := decodeJSON(w, r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		source := req.ClassificationSource
+		if strings.TrimSpace(source.ID) == "" {
+			source.ID = "src-" + strings.ToLower(randomString(10))
+		}
+		if strings.TrimSpace(source.Kind) == "" {
+			source.Kind = "custom"
+		}
+		if strings.TrimSpace(source.Authority) == "" {
+			source.Authority = "operator-supplied"
+		}
+		if err := h.store.UpsertClassificationSource(source); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		created := 0
+		for _, rule := range req.Rules {
+			err := h.store.UpsertClassificationRule(model.ClassificationRule{
+				ID:         "rule-" + strings.ToLower(randomString(12)),
+				SourceID:   source.ID,
+				Suffix:     rule.Suffix,
+				Category:   rule.Category,
+				Confidence: rule.Confidence,
+				ExpiresAt:  rule.ExpiresAt,
+			})
+			if err != nil {
+				continue
+			}
+			created++
+		}
+		h.reloadClassifier()
+		h.audit(claims, r, "classification.source.upsert", "classification_source", source.ID,
+			fmt.Sprintf("source saved with %d rule(s)", created))
+		writeJSON(w, http.StatusCreated, map[string]any{"source": source, "ruleCount": created})
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+// handleClassificationSource reads, updates and deletes one source, and manages its rules.
+// Path forms: /api/v1/classification/sources/{id} and .../{id}/rules/{ruleID}
+func (h *Handler) handleClassificationSource(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/classification/sources/")
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" {
+		writeError(w, http.StatusBadRequest, "source id is required")
+		return
+	}
+	sourceID := parts[0]
+
+	// Rule sub-resource.
+	if len(parts) >= 2 && parts[1] == "rules" {
+		if len(parts) == 2 {
+			if r.Method != http.MethodPost {
+				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+				return
+			}
+			claims, ok := h.requireAuthForAdminPlus(w, r)
+			if !ok {
+				return
+			}
+			if src, err := h.store.GetClassificationSource(sourceID); err != nil || src == nil {
+				writeError(w, http.StatusNotFound, "classification source not found")
+				return
+			}
+			var rule model.ClassificationRule
+			if err := decodeJSON(w, r, &rule); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			rule.SourceID = sourceID
+			if strings.TrimSpace(rule.ID) == "" {
+				rule.ID = "rule-" + strings.ToLower(randomString(12))
+			}
+			if err := h.store.UpsertClassificationRule(rule); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			h.reloadClassifier()
+			h.audit(claims, r, "classification.rule.upsert", "classification_rule", rule.ID, "rule saved")
+			writeJSON(w, http.StatusCreated, map[string]any{"rule": rule})
+			return
+		}
+
+		ruleID := parts[2]
+		if r.Method != http.MethodDelete {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		claims, ok := h.requireAuthForAdminPlus(w, r)
+		if !ok {
+			return
+		}
+		deleted, err := h.store.DeleteClassificationRule(ruleID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if !deleted {
+			writeError(w, http.StatusNotFound, "classification rule not found")
+			return
+		}
+		h.reloadClassifier()
+		h.audit(claims, r, "classification.rule.delete", "classification_rule", ruleID, "rule deleted")
+		writeJSON(w, http.StatusOK, map[string]any{"deleted": ruleID})
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		if _, ok := h.requireAuthForViewerPlus(w, r); !ok {
+			return
+		}
+		source, err := h.store.GetClassificationSource(sourceID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if source == nil {
+			writeError(w, http.StatusNotFound, "classification source not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"source": source})
+
+	case http.MethodPut:
+		claims, ok := h.requireAuthForAdminPlus(w, r)
+		if !ok {
+			return
+		}
+		var source model.ClassificationSource
+		if err := decodeJSON(w, r, &source); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		source.ID = sourceID
+		if err := h.store.UpsertClassificationSource(source); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		h.reloadClassifier()
+		h.audit(claims, r, "classification.source.upsert", "classification_source", sourceID, "source updated")
+		writeJSON(w, http.StatusOK, map[string]any{"source": source})
+
+	case http.MethodDelete:
+		claims, ok := h.requireAuthForAdminPlus(w, r)
+		if !ok {
+			return
+		}
+		deleted, err := h.store.DeleteClassificationSource(sourceID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if !deleted {
+			writeError(w, http.StatusNotFound, "classification source not found")
+			return
+		}
+		h.reloadClassifier()
+		h.audit(claims, r, "classification.source.delete", "classification_source", sourceID, "source deleted")
+		writeJSON(w, http.StatusOK, map[string]any{"deleted": sourceID})
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
 }

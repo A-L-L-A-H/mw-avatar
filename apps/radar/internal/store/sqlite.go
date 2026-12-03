@@ -615,7 +615,8 @@ func (s *SQLiteStore) loadFromDB() error {
 		SELECT id, name, vendor, host, protocol, port, username, password_env_var,
 		       encrypted_password, poll_interval_sec, location, enabled,
 		       last_checked_at, last_check_ok, last_check_note,
-		       netflow_port, netflow_allowed_cidrs, netflow_retention_days
+		       netflow_port, netflow_allowed_cidrs, netflow_retention_days,
+		       syslog_port, syslog_allowed_cidrs, syslog_retention_days
 		FROM routers
 	`)
 	if err != nil {
@@ -629,11 +630,13 @@ func (s *SQLiteStore) loadFromDB() error {
 		var lastCheckOK sql.NullBool
 		var lastCheckNote sql.NullString
 		var netflowAllowedCIDRs sql.NullString
+		var syslogAllowedCIDRs sql.NullString
 		if err := rows.Scan(
 			&r.ID, &r.Name, &r.Vendor, &r.Host, &r.Protocol, &r.Port,
 			&r.Username, &r.PasswordEnvVar, &encryptedPassword, &r.PollIntervalSec, &r.Location,
 			&r.Enabled, &lastCheckedAt, &lastCheckOK, &lastCheckNote,
 			&r.NetFlowPort, &netflowAllowedCIDRs, &r.NetFlowRetentionDays,
+			&r.SyslogPort, &syslogAllowedCIDRs, &r.SyslogRetentionDays,
 		); err != nil {
 			return fmt.Errorf("scan router: %w", err)
 		}
@@ -651,6 +654,9 @@ func (s *SQLiteStore) loadFromDB() error {
 		}
 		if netflowAllowedCIDRs.Valid && strings.TrimSpace(netflowAllowedCIDRs.String) != "" {
 			r.NetFlowAllowedCIDRs = strings.Split(netflowAllowedCIDRs.String, ",")
+		}
+		if syslogAllowedCIDRs.Valid && strings.TrimSpace(syslogAllowedCIDRs.String) != "" {
+			r.SyslogAllowedCIDRs = strings.Split(syslogAllowedCIDRs.String, ",")
 		}
 		s.routers[r.ID] = r
 	}
@@ -802,8 +808,9 @@ func (s *SQLiteStore) upsertRouterLocked(r *model.RouterProfile) error {
 			encrypted_password, poll_interval_sec, location, enabled,
 			last_checked_at, last_check_ok, last_check_note,
 			netflow_port, netflow_allowed_cidrs, netflow_retention_days,
+			syslog_port, syslog_allowed_cidrs, syslog_retention_days,
 			created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			name = excluded.name,
 			vendor = excluded.vendor,
@@ -822,11 +829,15 @@ func (s *SQLiteStore) upsertRouterLocked(r *model.RouterProfile) error {
 			netflow_port = excluded.netflow_port,
 			netflow_allowed_cidrs = excluded.netflow_allowed_cidrs,
 			netflow_retention_days = excluded.netflow_retention_days,
+			syslog_port = excluded.syslog_port,
+			syslog_allowed_cidrs = excluded.syslog_allowed_cidrs,
+			syslog_retention_days = excluded.syslog_retention_days,
 			updated_at = excluded.updated_at
 	`, r.ID, r.Name, r.Vendor, r.Host, r.Protocol, r.Port, r.Username, r.PasswordEnvVar,
 		nullIfEmpty(r.EncryptedPassword), r.PollIntervalSec, r.Location, r.Enabled,
 		r.LastCheckedAt, r.LastCheckOK, r.LastCheckNote,
-		r.NetFlowPort, strings.Join(r.NetFlowAllowedCIDRs, ","), r.NetFlowRetentionDays, now, now)
+		r.NetFlowPort, strings.Join(r.NetFlowAllowedCIDRs, ","), r.NetFlowRetentionDays,
+		r.SyslogPort, strings.Join(r.SyslogAllowedCIDRs, ","), r.SyslogRetentionDays, now, now)
 	return err
 }
 
@@ -977,12 +988,16 @@ func (s *SQLiteStore) ImportSnapshot(snap model.StateSnapshot) error {
 	for _, r := range snap.Routers {
 		if _, err := tx.Exec(`
 			INSERT INTO routers (id, name, vendor, host, protocol, port, username, password_env_var,
-				poll_interval_sec, location, enabled, last_checked_at, last_check_ok, last_check_note,
-				created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				encrypted_password, poll_interval_sec, location, enabled, last_checked_at, last_check_ok, last_check_note,
+				netflow_port, netflow_allowed_cidrs, netflow_retention_days,
+				syslog_port, syslog_allowed_cidrs, syslog_retention_days,
+				source_health, last_poll_error, consecutive_failures, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`, r.ID, r.Name, r.Vendor, r.Host, r.Protocol, r.Port, r.Username, r.PasswordEnvVar,
-			r.PollIntervalSec, r.Location, r.Enabled, r.LastCheckedAt, r.LastCheckOK, r.LastCheckNote,
-			now, now); err != nil {
+			r.EncryptedPassword, r.PollIntervalSec, r.Location, r.Enabled, r.LastCheckedAt, r.LastCheckOK, r.LastCheckNote,
+			r.NetFlowPort, strings.Join(r.NetFlowAllowedCIDRs, ","), r.NetFlowRetentionDays,
+			r.SyslogPort, strings.Join(r.SyslogAllowedCIDRs, ","), r.SyslogRetentionDays,
+			"unknown", "", 0, now, now); err != nil {
 			return fmt.Errorf("import router %s: %w", r.ID, err)
 		}
 		s.routers[r.ID] = r
@@ -1382,12 +1397,14 @@ func (s *SQLiteStore) GetRouterWithCredentials(routerID string) (*model.RouterPr
 	var lastCheckNote sql.NullString
 	var encryptedPassword sql.NullString
 	var netflowAllowedCIDRs sql.NullString
+	var syslogAllowedCIDRs sql.NullString
 
 	err := s.db.QueryRow(`
 		SELECT id, name, vendor, host, protocol, port, username, password_env_var,
 		       encrypted_password, poll_interval_sec, location, enabled,
 		       last_checked_at, last_check_ok, last_check_note,
-		       netflow_port, netflow_allowed_cidrs, netflow_retention_days
+		       netflow_port, netflow_allowed_cidrs, netflow_retention_days,
+		       syslog_port, syslog_allowed_cidrs, syslog_retention_days
 		FROM routers WHERE id = ?
 	`, routerID).Scan(
 		&r.ID, &r.Name, &r.Vendor, &r.Host, &r.Protocol, &r.Port,
@@ -1395,6 +1412,7 @@ func (s *SQLiteStore) GetRouterWithCredentials(routerID string) (*model.RouterPr
 		&r.PollIntervalSec, &r.Location, &r.Enabled,
 		&lastCheckedAt, &lastCheckOK, &lastCheckNote,
 		&r.NetFlowPort, &netflowAllowedCIDRs, &r.NetFlowRetentionDays,
+		&r.SyslogPort, &syslogAllowedCIDRs, &r.SyslogRetentionDays,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -1414,6 +1432,9 @@ func (s *SQLiteStore) GetRouterWithCredentials(routerID string) (*model.RouterPr
 	}
 	if netflowAllowedCIDRs.Valid && strings.TrimSpace(netflowAllowedCIDRs.String) != "" {
 		r.NetFlowAllowedCIDRs = strings.Split(netflowAllowedCIDRs.String, ",")
+	}
+	if syslogAllowedCIDRs.Valid && strings.TrimSpace(syslogAllowedCIDRs.String) != "" {
+		r.SyslogAllowedCIDRs = strings.Split(syslogAllowedCIDRs.String, ",")
 	}
 
 	// Decrypt password if encryption key is available and password exists.
@@ -1976,6 +1997,32 @@ func (s *SQLiteStore) ExportFullSnapshot() (model.StateSnapshot, error) {
 		flowRecords = append(flowRecords, fr)
 	}
 
+	seRows, err := s.db.Query(`
+		SELECT id, router_id, source_ip, facility, severity, timestamp, hostname,
+		       app_name, message, received_at, created_at
+		FROM syslog_events ORDER BY timestamp DESC
+	`)
+	if err != nil {
+		return model.StateSnapshot{}, fmt.Errorf("load syslog events: %w", err)
+	}
+	defer seRows.Close()
+	var syslogEvents []model.SyslogEvent
+	for seRows.Next() {
+		var e model.SyslogEvent
+		var hostname, appName sql.NullString
+		if err := seRows.Scan(&e.ID, &e.RouterID, &e.SourceIP, &e.Facility, &e.Severity,
+			&e.Timestamp, &hostname, &appName, &e.Message, &e.ReceivedAt, &e.CreatedAt); err != nil {
+			return model.StateSnapshot{}, fmt.Errorf("scan syslog event: %w", err)
+		}
+		if hostname.Valid {
+			e.Hostname = hostname.String
+		}
+		if appName.Valid {
+			e.AppName = appName.String
+		}
+		syslogEvents = append(syslogEvents, e)
+	}
+
 	return model.StateSnapshot{
 		Version:           model.Version,
 		SavedAt:           time.Now().UTC(),
@@ -1991,6 +2038,7 @@ func (s *SQLiteStore) ExportFullSnapshot() (model.StateSnapshot, error) {
 		DeviceSessions:    deviceSessions,
 		TrafficBuckets:    trafficBuckets,
 		FlowRecords:       flowRecords,
+		SyslogEvents:      syslogEvents,
 	}, nil
 }
 
@@ -2008,7 +2056,7 @@ func (s *SQLiteStore) ImportFullSnapshot(snap model.StateSnapshot) error {
 	now := time.Now().UTC()
 
 	// Clear existing data
-	tables := []string{"flow_records", "traffic_buckets", "device_sessions", "network_identities", "observations", "devices", "routers", "users", "superusers", "env_monitoring", "setup_state", "audit_log", "sessions"}
+	tables := []string{"syslog_events", "flow_records", "traffic_buckets", "device_sessions", "network_identities", "observations", "devices", "routers", "users", "superusers", "env_monitoring", "setup_state", "audit_log", "sessions"}
 	for _, table := range tables {
 		if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s", table)); err != nil {
 			return fmt.Errorf("clear %s: %w", table, err)
@@ -2047,10 +2095,14 @@ func (s *SQLiteStore) ImportFullSnapshot(snap model.StateSnapshot) error {
 		if _, err := tx.Exec(`
 			INSERT INTO routers (id, name, vendor, host, protocol, port, username, password_env_var,
 				encrypted_password, poll_interval_sec, location, enabled, last_checked_at, last_check_ok, last_check_note,
+				netflow_port, netflow_allowed_cidrs, netflow_retention_days,
+				syslog_port, syslog_allowed_cidrs, syslog_retention_days,
 				source_health, last_poll_error, consecutive_failures, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`, r.ID, r.Name, r.Vendor, r.Host, r.Protocol, r.Port, r.Username, r.PasswordEnvVar,
 			r.EncryptedPassword, r.PollIntervalSec, r.Location, r.Enabled, r.LastCheckedAt, r.LastCheckOK, r.LastCheckNote,
+			r.NetFlowPort, strings.Join(r.NetFlowAllowedCIDRs, ","), r.NetFlowRetentionDays,
+			r.SyslogPort, strings.Join(r.SyslogAllowedCIDRs, ","), r.SyslogRetentionDays,
 			"unknown", "", 0, now, now); err != nil {
 			return fmt.Errorf("import router %s: %w", r.ID, err)
 		}
@@ -2125,6 +2177,18 @@ func (s *SQLiteStore) ImportFullSnapshot(snap model.StateSnapshot) error {
 			fr.InputIface, fr.OutputIface, fr.IsSampled, fr.SamplingRate,
 			fr.ObservationTime, fr.CreatedAt); err != nil {
 			return fmt.Errorf("import flow record %s: %w", fr.ID, err)
+		}
+	}
+
+	// Import syslog events (AV-024)
+	for _, e := range snap.SyslogEvents {
+		if _, err := tx.Exec(`
+			INSERT INTO syslog_events (id, router_id, source_ip, facility, severity, timestamp,
+				hostname, app_name, message, received_at, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, e.ID, e.RouterID, e.SourceIP, e.Facility, e.Severity, e.Timestamp,
+			nullIfEmpty(e.Hostname), nullIfEmpty(e.AppName), e.Message, e.ReceivedAt, e.CreatedAt); err != nil {
+			return fmt.Errorf("import syslog event %s: %w", e.ID, err)
 		}
 	}
 
@@ -2382,4 +2446,317 @@ func (s *SQLiteStore) DeleteFlowRecordsBefore(routerID string, cutoff time.Time)
 		return 0
 	}
 	return int(affected)
+}
+
+// UpsertSyslogEvents stores minimized syslog metadata in a single transaction.
+func (s *SQLiteStore) UpsertSyslogEvents(events []model.SyslogEvent) int {
+	if len(events) == 0 {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`
+		INSERT INTO syslog_events (id, router_id, source_ip, facility, severity, timestamp,
+			hostname, app_name, message, received_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			facility = excluded.facility, severity = excluded.severity,
+			timestamp = excluded.timestamp, hostname = excluded.hostname,
+			app_name = excluded.app_name, message = excluded.message,
+			received_at = excluded.received_at
+	`)
+	if err != nil {
+		return 0
+	}
+	defer stmt.Close()
+	stored := 0
+	now := time.Now().UTC()
+	for _, event := range events {
+		if event.ID == "" || event.RouterID == "" {
+			continue
+		}
+		if _, err := stmt.Exec(event.ID, event.RouterID, event.SourceIP, event.Facility, event.Severity,
+			event.Timestamp, nullIfEmpty(event.Hostname), nullIfEmpty(event.AppName), event.Message,
+			event.ReceivedAt, now); err != nil {
+			continue
+		}
+		stored++
+	}
+	if err := tx.Commit(); err != nil {
+		return 0
+	}
+	return stored
+}
+
+func (s *SQLiteStore) querySyslogEvents(where string, args ...any) ([]*model.SyslogEvent, error) {
+	rows, err := s.db.Query(`
+		SELECT id, router_id, source_ip, facility, severity, timestamp,
+		       hostname, app_name, message, received_at, created_at
+		FROM syslog_events `+where, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query syslog events: %w", err)
+	}
+	defer rows.Close()
+	var out []*model.SyslogEvent
+	for rows.Next() {
+		var e model.SyslogEvent
+		var hostname, appName sql.NullString
+		if err := rows.Scan(&e.ID, &e.RouterID, &e.SourceIP, &e.Facility, &e.Severity,
+			&e.Timestamp, &hostname, &appName, &e.Message, &e.ReceivedAt, &e.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan syslog event: %w", err)
+		}
+		if hostname.Valid {
+			e.Hostname = hostname.String
+		}
+		if appName.Valid {
+			e.AppName = appName.String
+		}
+		out = append(out, &e)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) GetSyslogEvents(routerID string, severity *int, limit int) ([]*model.SyslogEvent, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 1000
+	}
+	where := "WHERE router_id = ?"
+	args := []any{routerID}
+	if severity != nil {
+		where += " AND severity = ?"
+		args = append(args, *severity)
+	}
+	where += " ORDER BY timestamp DESC LIMIT ?"
+	args = append(args, limit)
+	return s.querySyslogEvents(where, args...)
+}
+
+func (s *SQLiteStore) GetSyslogEventsByTime(routerID string, start, end time.Time, severity *int, limit int) ([]*model.SyslogEvent, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 1000
+	}
+	where := "WHERE router_id = ? AND timestamp >= ? AND timestamp <= ?"
+	args := []any{routerID, start, end}
+	if severity != nil {
+		where += " AND severity = ?"
+		args = append(args, *severity)
+	}
+	where += " ORDER BY timestamp DESC LIMIT ?"
+	args = append(args, limit)
+	return s.querySyslogEvents(where, args...)
+}
+
+func (s *SQLiteStore) DeleteSyslogEventsBefore(routerID string, cutoff time.Time) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result, err := s.db.Exec(`DELETE FROM syslog_events WHERE router_id = ? AND timestamp < ?`, routerID, cutoff)
+	if err != nil {
+		return 0
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return 0
+	}
+	return int(affected)
+}
+
+// --- AV-025: versioned classification sources and rules ---
+
+func (s *SQLiteStore) UpsertClassificationSource(source model.ClassificationSource) error {
+	now := time.Now().UTC()
+	if source.ID == "" || strings.TrimSpace(source.Name) == "" || strings.TrimSpace(source.Version) == "" {
+		return fmt.Errorf("classification source requires id, name and version")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`
+		INSERT INTO classification_sources (id, name, version, kind, authority, enabled, expires_at, updated_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			name = excluded.name, version = excluded.version, kind = excluded.kind,
+			authority = excluded.authority, enabled = excluded.enabled,
+			expires_at = excluded.expires_at, updated_at = excluded.updated_at
+	`, source.ID, source.Name, source.Version, source.Kind, source.Authority, source.Enabled,
+		nullTimePtr(source.ExpiresAt), now, now)
+	return err
+}
+
+func (s *SQLiteStore) ListClassificationSources(includeDisabled bool) ([]model.ClassificationSource, error) {
+	query := `SELECT id, name, version, kind, authority, enabled, expires_at, updated_at, created_at
+		FROM classification_sources`
+	if !includeDisabled {
+		query += ` WHERE enabled = 1`
+	}
+	query += ` ORDER BY name`
+	rows, err := s.db.Query(query)
+	if err != nil {
+		return nil, fmt.Errorf("list classification sources: %w", err)
+	}
+	defer rows.Close()
+	var out []model.ClassificationSource
+	for rows.Next() {
+		var src model.ClassificationSource
+		var expires sql.NullTime
+		if err := rows.Scan(&src.ID, &src.Name, &src.Version, &src.Kind, &src.Authority,
+			&src.Enabled, &expires, &src.UpdatedAt, &src.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan classification source: %w", err)
+		}
+		src.ExpiresAt = timePtrIfValid(expires)
+		out = append(out, src)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) GetClassificationSource(id string) (*model.ClassificationSource, error) {
+	var src model.ClassificationSource
+	var expires sql.NullTime
+	err := s.db.QueryRow(`
+		SELECT id, name, version, kind, authority, enabled, expires_at, updated_at, created_at
+		FROM classification_sources WHERE id = ?`, id).Scan(
+		&src.ID, &src.Name, &src.Version, &src.Kind, &src.Authority,
+		&src.Enabled, &expires, &src.UpdatedAt, &src.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get classification source: %w", err)
+	}
+	src.ExpiresAt = timePtrIfValid(expires)
+
+	rows, err := s.db.Query(`
+		SELECT id, source_id, suffix, category, confidence, expires_at, updated_at, created_at
+		FROM classification_rules WHERE source_id = ? ORDER BY suffix`, id)
+	if err != nil {
+		return nil, fmt.Errorf("list source rules: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rule model.ClassificationRule
+		var ruleExpires sql.NullTime
+		if err := rows.Scan(&rule.ID, &rule.SourceID, &rule.Suffix, &rule.Category,
+			&rule.Confidence, &ruleExpires, &rule.UpdatedAt, &rule.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan classification rule: %w", err)
+		}
+		rule.ExpiresAt = timePtrIfValid(ruleExpires)
+		src.Rules = append(src.Rules, rule)
+	}
+	return &src, rows.Err()
+}
+
+func (s *SQLiteStore) DeleteClassificationSource(id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM classification_rules WHERE source_id = ?`, id); err != nil {
+		return false, err
+	}
+	result, err := tx.Exec(`DELETE FROM classification_sources WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return affected > 0, nil
+}
+
+func (s *SQLiteStore) UpsertClassificationRule(rule model.ClassificationRule) error {
+	now := time.Now().UTC()
+	if rule.ID == "" || rule.SourceID == "" {
+		return fmt.Errorf("classification rule requires id and source")
+	}
+	suffix := strings.Trim(strings.ToLower(strings.TrimSpace(rule.Suffix)), ".")
+	if suffix == "" {
+		return fmt.Errorf("classification rule requires a domain suffix")
+	}
+	if strings.TrimSpace(rule.Category) == "" {
+		return fmt.Errorf("classification rule requires a category")
+	}
+	confidence := strings.ToLower(strings.TrimSpace(rule.Confidence))
+	if confidence == "" {
+		confidence = "medium"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`
+		INSERT INTO classification_rules (id, source_id, suffix, category, confidence, expires_at, updated_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			source_id = excluded.source_id, suffix = excluded.suffix, category = excluded.category,
+			confidence = excluded.confidence, expires_at = excluded.expires_at, updated_at = excluded.updated_at
+	`, rule.ID, rule.SourceID, suffix, strings.TrimSpace(rule.Category), confidence,
+		nullTimePtr(rule.ExpiresAt), now, now)
+	return err
+}
+
+func (s *SQLiteStore) DeleteClassificationRule(id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result, err := s.db.Exec(`DELETE FROM classification_rules WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
+}
+
+// ActiveClassificationRules returns rules from enabled sources that have not expired as of
+// now. An expired source or rule is withheld rather than silently trusted, so stale evidence
+// degrades to the built-in table instead of pretending to be current.
+func (s *SQLiteStore) ActiveClassificationRules(now time.Time) ([]model.ClassificationRule, error) {
+	rows, err := s.db.Query(`
+		SELECT r.id, r.source_id, r.suffix, r.category, r.confidence, r.expires_at, r.updated_at, r.created_at
+		FROM classification_rules r
+		JOIN classification_sources s ON s.id = r.source_id
+		WHERE s.enabled = 1
+		  AND (s.expires_at IS NULL OR s.expires_at > ?)
+		  AND (r.expires_at IS NULL OR r.expires_at > ?)
+		ORDER BY r.suffix`, now, now)
+	if err != nil {
+		return nil, fmt.Errorf("active classification rules: %w", err)
+	}
+	defer rows.Close()
+	var out []model.ClassificationRule
+	for rows.Next() {
+		var rule model.ClassificationRule
+		var expires sql.NullTime
+		if err := rows.Scan(&rule.ID, &rule.SourceID, &rule.Suffix, &rule.Category,
+			&rule.Confidence, &expires, &rule.UpdatedAt, &rule.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan active rule: %w", err)
+		}
+		rule.ExpiresAt = timePtrIfValid(expires)
+		out = append(out, rule)
+	}
+	return out, rows.Err()
+}
+
+func nullTimePtr(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.UTC()
+}
+
+func timePtrIfValid(t sql.NullTime) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time.UTC()
+	return &v
 }

@@ -75,5 +75,20 @@ type Store interface {
 	GetFlowRecords(routerID, exporterID string, limit int) ([]*model.FlowRecord, error)
 	GetFlowRecordsByTime(routerID string, start, end time.Time, limit int) ([]*model.FlowRecord, error)
 
+	// Syslog Events (AV-024)
+	UpsertSyslogEvents(events []model.SyslogEvent) int
+	GetSyslogEvents(routerID string, severity *int, limit int) ([]*model.SyslogEvent, error)
+	GetSyslogEventsByTime(routerID string, start, end time.Time, severity *int, limit int) ([]*model.SyslogEvent, error)
+	DeleteSyslogEventsBefore(routerID string, cutoff time.Time) int
+
+	// Classification Sources (AV-025)
+	UpsertClassificationSource(source model.ClassificationSource) error
+	ListClassificationSources(includeDisabled bool) ([]model.ClassificationSource, error)
+	GetClassificationSource(id string) (*model.ClassificationSource, error)
+	DeleteClassificationSource(id string) (bool, error)
+	UpsertClassificationRule(rule model.ClassificationRule) error
+	DeleteClassificationRule(id string) (bool, error)
+	ActiveClassificationRules(now time.Time) ([]model.ClassificationRule, error)
+
 	Close() error
 }
