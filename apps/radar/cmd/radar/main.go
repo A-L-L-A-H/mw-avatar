@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -97,6 +98,22 @@ func runServe(args []string) error {
 		return errors.New("--data is required for SQLite persistence")
 	}
 
+	// Structured logging setup: JSON in production (or when RADAR_LOG_FORMAT=json), text otherwise.
+	logFormat := strings.ToLower(strings.TrimSpace(os.Getenv("RADAR_LOG_FORMAT")))
+	var logger *slog.Logger
+	if logFormat == "json" {
+		logger = slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
+			AddSource: true,
+			Level:     slog.LevelInfo,
+		}))
+	} else {
+		logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+			AddSource: true,
+			Level:     slog.LevelInfo,
+		}))
+	}
+	slog.SetDefault(logger)
+
 	st, err := store.NewSQLiteStore(*dataFile, *seed)
 	if err != nil {
 		return err
@@ -112,7 +129,7 @@ func runServe(args []string) error {
 			Timeout:  8 * time.Second,
 		})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "mikrotik collector skipped: %v\n", err)
+			slog.Error("mikrotik collector skipped", "error", err)
 		} else {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			if leases, err := client.FetchDHCPLeases(ctx); err == nil {
@@ -154,11 +171,11 @@ func runServe(args []string) error {
 		edgeCfg := edge.LoadEdgeForwarderConfigFromEnv()
 		ef, err := edge.NewEdgeForwarder(edgeCfg, st)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "edge forwarder: init failed: %v\n", err)
+			slog.Error("edge forwarder init failed", "error", err)
 		} else {
 			edgeForwarder = ef
 			edgeForwarder.Start(ctx)
-			fmt.Printf("edge forwarder: started -> %s (site=%s router=%s)\n", edgeEndpoint, edgeCfg.SiteID, edgeCfg.RouterID)
+			slog.Info("edge forwarder started", "endpoint", edgeEndpoint, "site", edgeCfg.SiteID, "router", edgeCfg.RouterID)
 		}
 	}
 
@@ -170,7 +187,7 @@ func runServe(args []string) error {
 		} else if setupState.LegacyDetected {
 			mode = "legacy-state-preserved"
 		}
-		fmt.Printf("RADAR v%s listening on http://%s (offline-first, %s)\n", model.Version, *addr, mode)
+		slog.Info("radar listening", "version", model.Version, "addr", *addr, "mode", mode)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
