@@ -1,0 +1,27 @@
+title = "Gitleaks config for AVATAR monorepo"
+
+[extend]
+useDefault = true
+
+# Global allowlist for known false positives in test fixtures and docs
+[allowlist]
+description = "Known test fixtures and example keys that are not real secrets"
+# Paths containing test fixtures with placeholder keys
+paths = [
+  "apps/web/lib/calo-engine.test.ts",
+  "apps/web/components/calo-playground.tsx",
+  "apps/web/lib/about-handbook.ts",
+  "apps/web/lib/backend-contracts.test.ts"
+]
+# Specific placeholder patterns used in tests
+regexes = [
+  # calo-guest-* test keys (test fixtures)
+  "calo-guest-[a-f0-9]{10}",
+  "calo-guest-daycap[0-9]+",
+  "calo-guest-1234",
+  "calo-guest-public",
+  # storage key used in playground
+  "avatar_calo_guest_key_v1",
+  # Bearer token example in about-handbook.ts curl example
+  "Bearer calo-guest-public"
+]
