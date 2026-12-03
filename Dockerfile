@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Multi-stage build for AVATAR web (Next.js 16 standalone) using Bun, for Coolify.
 
-FROM oven/bun:1-alpine AS deps
+FROM oven/bun:1 AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/web/package.json apps/web/package.json
@@ -13,7 +13,7 @@ COPY packages/admin-shell/package.json packages/admin-shell/package.json
 COPY packages/radar-ui/package.json packages/radar-ui/package.json
 RUN bun install --frozen-lockfile
 
-FROM oven/bun:1-alpine AS builder
+FROM oven/bun:1 AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -25,7 +25,7 @@ RUN bun run --filter @avatar/ui build && \
     bun run --filter @avatar/radar-ui-app build && \
     bun run --filter @avatar/web build
 
-FROM oven/bun:1-alpine AS runner
+FROM oven/bun:1-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 RUN addgroup -S avatar && adduser -S avatar -G avatar
