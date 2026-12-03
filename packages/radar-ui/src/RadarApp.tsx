@@ -104,6 +104,7 @@ export default function App() {
   const [routerPort, setRouterPort] = useState('80')
   const [routerUser, setRouterUser] = useState('')
   const [routerPass, setRouterPass] = useState('')
+  const [setupToken, setSetupToken] = useState('')
 
   // Login state
   const [loginUser, setLoginUser] = useState('')
@@ -204,10 +205,11 @@ export default function App() {
           enabled: true,
         }
       }
-      const res = (await api('/api/v1/setup/complete', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      })) as { token?: string }
+      const init: RequestInit = { method: 'POST', body: JSON.stringify(payload) }
+      if (setupToken.trim()) {
+        init.headers = { 'X-Setup-Token': setupToken.trim() }
+      }
+      const res = (await api('/api/v1/setup/complete', init)) as { token?: string }
       if (res.token) {
         localStorage.setItem(tokenKey, res.token)
         setToken(res.token)
@@ -327,6 +329,9 @@ export default function App() {
               <div>
                 <span className="mono-label">02 · ROUTER MIKROTIK (OPSIONAL)</span>
                 <p className="muted">Isi kalau sudah punya router. Bisa dilewati dan diisi nanti.</p>
+                <label htmlFor="setupToken">Setup Token (jika dari installer VPS)</label>
+                <input id="setupToken" type="password" value={setupToken} onChange={(e) => setSetupToken(e.target.value)} placeholder="tempel token dari install.sh" />
+                <p className="muted">Token ini dicetak oleh <code>deploy/vps/install.sh</code> dan hanya diperlukan saat setup dari jaringan non-lokal.</p>
                 <div className="form-grid">
                   <div>
                     <label htmlFor="routerName">Nama router</label>

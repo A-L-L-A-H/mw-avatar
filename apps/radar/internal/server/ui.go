@@ -120,6 +120,9 @@ const uiHTML = `<!doctype html>
       <div id="obStep2" class="hidden">
         <span class="mono-label">02 · ROUTER MIKROTIK (OPSIONAL)</span>
         <p class="muted">Isi kalau sudah punya router. Bisa dilewati dan diisi nanti.</p>
+        <label for="obSetupToken">Setup Token (jika dari installer VPS)</label>
+        <input id="obSetupToken" type="password" placeholder="tempel token dari install.sh" />
+        <p class="muted">Token ini dicetak oleh <code>deploy/vps/install.sh</code> dan hanya diperlukan saat setup dari jaringan non-lokal.</p>
         <div class="form-grid">
           <div><label for="obRouterName">Nama router</label><input id="obRouterName" placeholder="MikroTik Utama" /></div>
           <div><label for="obRouterHost">IP / host router</label><input id="obRouterHost" placeholder="192.168.88.1" /></div>
@@ -308,7 +311,10 @@ $('obFinish').onclick = async () => {
         enabled: true,
       };
     }
-    const res = await api('/api/v1/setup/complete', { method: 'POST', body: JSON.stringify(payload) });
+    const init = { method: 'POST', body: JSON.stringify(payload) };
+    const setupToken = $('obSetupToken').value.trim();
+    if (setupToken) init.headers = { 'X-Setup-Token': setupToken };
+    const res = await api('/api/v1/setup/complete', init);
     token = res.token || '';
     if (token) localStorage.setItem('radar_token', token);
     $('obStep2').classList.add('hidden');
