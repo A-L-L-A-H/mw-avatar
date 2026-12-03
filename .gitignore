@@ -23,6 +23,7 @@ node_modules
 /bin/
 **/bin/
 /apps/radar/data/
+/apps/radar/test-backup.json
 
 # production
 /build
@@ -46,6 +47,7 @@ yarn-error.log*
 
 # env files
 .env*
+!.env.example
 
 # vercel
 .vercel

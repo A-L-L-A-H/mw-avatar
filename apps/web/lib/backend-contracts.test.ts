@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
+import { forwardCaloDaemonJson, tryCaloGoDaemon } from './calo-daemon-bridge'
 import { proxyEispDaemonAction } from './eisp-daemon-bridge'
 import {
   CALO_DEFAULT_TPM_LIMIT,
@@ -467,6 +468,93 @@ test('E-ISP Go daemon bridge proxies cash pay, cash settle, dry-run preview, and
 
     assert.equal(seenCalls.length, 4)
     assert.equal(seenCalls[0]?.auth, 'Bearer test-daemon-secret')
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
+
+test('CALO Go daemon bridge forwards OpenAI-compatible completions and errors with Bearer auth', async () => {
+  const seenCalls: Array<{ path: string; body: Record<string, unknown>; auth: string | undefined }> = []
+
+  const server = http.createServer((req, res) => {
+    let raw = ''
+    req.on('data', (chunk) => {
+      raw += chunk
+    })
+    req.on('end', () => {
+      const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
+      seenCalls.push({
+        path: req.url || '',
+        body: parsed,
+        auth: req.headers.authorization,
+      })
+
+      res.setHeader('Content-Type', 'application/json')
+      if (req.url === '/v1/chat/completions') {
+        res.writeHead(200)
+        res.end(
+          JSON.stringify({
+            id: 'chatcmpl-go-1',
+            object: 'chat.completion',
+            choices: [{ index: 0, message: { role: 'assistant', content: 'Dari daemon.' } }],
+            calo: { alias: 'calo-kilat', mode: 'routing-simulator' },
+          }),
+        )
+        return
+      }
+      if (req.url === '/v1/keys/quota') {
+        res.writeHead(429)
+        res.end(
+          JSON.stringify({
+            error: { message: 'kuota habis', type: 'calo_gateway_error', code: 429 },
+            quota: { dailyRemaining: 0 },
+          }),
+        )
+        return
+      }
+      res.writeHead(404)
+      res.end(JSON.stringify({ error: 'not found' }))
+    })
+  })
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address()
+  assert.ok(addr && typeof addr === 'object')
+
+  const env = {
+    apiUrl: `http://127.0.0.1:${addr.port}`,
+    apiToken: 'test-calo-secret',
+  }
+
+  try {
+    const res = await tryCaloGoDaemon(
+      '/v1/chat/completions',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'calo-kilat', messages: [{ role: 'user', content: 'halo' }] }),
+      },
+      env,
+    )
+    assert.ok(res)
+    const forwarded = await forwardCaloDaemonJson(res, 'Failed to route CALO request.')
+    assert.equal(forwarded.status, 200)
+    assert.equal(forwarded.body.source, 'go-daemon')
+    assert.equal(forwarded.body.id, 'chatcmpl-go-1')
+
+    const blocked = await tryCaloGoDaemon('/v1/models', undefined, {
+      apiUrl: 'http://169.254.169.254',
+    })
+    assert.equal(blocked, null)
+
+    const errRes = await tryCaloGoDaemon('/v1/keys/quota', undefined, env)
+    assert.ok(errRes)
+    const errForwarded = await forwardCaloDaemonJson(errRes, 'Failed to inspect quota.')
+    assert.equal(errForwarded.status, 429)
+    assert.equal(errForwarded.body.error, 'kuota habis')
+
+    assert.equal(seenCalls.length, 2)
+    assert.equal(seenCalls[0]?.auth, 'Bearer test-calo-secret')
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }

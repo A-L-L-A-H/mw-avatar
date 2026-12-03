@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { forwardCaloDaemonJson, tryCaloGoDaemon } from '@/lib/calo-daemon-bridge'
 import { normalizeGuestKey } from '@/lib/calo-engine'
 import {
   buildCaloHeaders,
@@ -48,6 +49,8 @@ export async function POST(request: NextRequest) {
   }
 
   const authHeader = request.headers.get('authorization') || request.headers.get('x-calo-key') || ''
+  const daemonAuthHeader = authHeader.startsWith('Bearer ') ? authHeader : ''
+  const daemonKeyHeader = request.headers.get('x-calo-key') || ''
   const guestKey = normalizeGuestKey(authHeader)
   const model = typeof body.model === 'string' ? body.model : 'calo-kilat'
   const prompt =
@@ -55,6 +58,34 @@ export async function POST(request: NextRequest) {
     (typeof body.prompt === 'string' ? body.prompt.trim() : '')
   const simulateOutage = body.simulate_outage === true
   const wantStream = body.stream === true
+
+  if (!wantStream) {
+    const daemonRes = await tryCaloGoDaemon(
+      '/v1/chat/completions',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(daemonAuthHeader ? { Authorization: daemonAuthHeader } : {}),
+          ...(daemonKeyHeader ? { 'X-Calo-Key': daemonKeyHeader } : {}),
+        },
+        body: JSON.stringify({
+          model,
+          messages: Array.isArray(body.messages) ? body.messages : [],
+          simulate_outage: simulateOutage,
+        }),
+      },
+      undefined,
+      15_000,
+    )
+    if (daemonRes) {
+      const forwarded = await forwardCaloDaemonJson(daemonRes, 'Failed to route CALO request.')
+      return NextResponse.json(forwarded.body, {
+        status: forwarded.status,
+        headers: { 'Cache-Control': 'no-store, max-age=0' },
+      })
+    }
+  }
 
   if (wantStream) {
     const streamResult = await executeCaloStream(

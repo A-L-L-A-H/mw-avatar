@@ -5,8 +5,8 @@
 - Brand: AVATAR
 - Descriptor: Independent Systems Workshop
 - Primary line: WE BUILD THE STUFF THAT MAKES THE STUFF WORK.
-- Signature: A LITTLE CHAOS. A LOT OF ENGINEERING.
-- Direction: Analog chaos meets digital engineering.
+- Signature: A LITTLE ROGUE. A LOT OF ENGINEERING.
+- Direction: Analog chaos meets digital engineering — Sang Saka Merah signal on Perak Kapur paper.
 
 ## Logo concept: THE SPLIT A / THE OPEN GATE
 
@@ -29,19 +29,30 @@ Select one main direction and refine it. Do not ship all three as competing iden
 - avatar-icon.svg
 - favicon.svg
 
-Provide horizontal, stacked, symbol-only and wordmark-only lockups. Color treatments: Asphalt, Paper/reversed white and Acid. The mark must work in one color and remain recognizable at 16, 32, 64 px and large format.
+Provide horizontal, stacked, symbol-only and wordmark-only lockups. Color treatments: Merah on Perak, Ink on Perak, and reversed Perak on obsidian. The mark must work in one color and remain recognizable at 16, 32, 64 px and large format.
 
 Do not type AVATAR in a default font and place a stock icon beside it. Do not use robots, brains, globes, shields, wifi symbols, generic network nodes or generic lightning bolts. Do not use AI-generated raster artwork as the logo. Deliver actual SVG geometry. Build AvatarLogo and AvatarMark reusable components.
 
 ## Design tokens
 
-| Token | Hex | Role |
-|---|---|---|
-| Asphalt | #171816 | Dark ink/background |
-| Paper | #EAE7DD | Warm light surface |
-| Acid | #D7F04B | Main accent |
-| Signal Orange | #F15A38 | Occasional emphasis |
-| Dust | #88867E | Neutral/secondary |
+Canonical source: `packages/ui/tokens.json` (W3C DTCG, v3.0.0), generated into `packages/ui/dist/styles.css` and inlined by the RADAR UI. Do not hand-edit generated CSS.
+
+| Token | Light | Dark | Role |
+|---|---|---|---|
+| Merah | `#CE1126` | `#E51932` | Primary signal — accents, status shear, focus ring |
+| Merah Deep | `#9E0B1C` | `#B80D22` | Pressed/hover state |
+| Merah on Dark | — | `#FF5A6A` | Lift for text/icon on obsidian (AA) |
+| Perak | `#E6E2D8` | `#ECE8DF` | Archival chalk highlight, reversed ink |
+| Perak Deep | `#D5D0C6` | `#DAD5CA` | Dividers, plates, pressed paper |
+| Ink | `#111214` | `#F7F6F4` | Primary text |
+| Paper | `#FAF9F7` | `#0F1012` | Page ground |
+| Surface | `#F2F0EC` | `#18191D` | Raised panels |
+| Dust | `#66686E` | `#A5A7AD` | Secondary text |
+| Muted | `#4A4C52` | `#CBCCD2` | Tertiary text |
+
+**Signature geometry:** the 22° Split-A shear (`splitAngle: -22deg`) carries the crossbar of the A into dividers, status bars and clipped panel edges. Accent budget: roughly 10% of any surface is high-intent Merah; everything else is ink, paper and perak.
+
+**Voice:** A LITTLE ROGUE. A LOT OF ENGINEERING. Direct, precise, never corporate; evidence before flourish.
 
 Typography: condensed editorial display, readable sans-serif body, monospaced technical labels. Suggested families: Barlow Condensed, IBM Plex Sans, IBM Plex Mono (verify licensing and loading). Avoid default Inter-only identity.
 

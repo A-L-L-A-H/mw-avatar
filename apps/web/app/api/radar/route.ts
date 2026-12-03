@@ -458,6 +458,24 @@ export async function POST(request: NextRequest) {
     )
   }
 
+  if (action === 'radar-dashboard') {
+    const daemonRes = await tryGoDaemon('/api/v1/overview')
+    if (!daemonRes || !daemonRes.ok) {
+      return jsonNoStore(
+        { error: 'Live RADAR overview requires RADAR_API_URL with an authenticated daemon.' },
+        503,
+      )
+    }
+    const overview = (await daemonRes.json()) as RadarOverview
+    const [sitesRes, sourcesRes] = await Promise.all([
+      tryGoDaemon('/api/v1/sites'),
+      tryGoDaemon('/api/v1/classification/sources'),
+    ])
+    const sites = sitesRes && sitesRes.ok ? (await sitesRes.json()) : { sites: [] }
+    const sources = sourcesRes && sourcesRes.ok ? (await sourcesRes.json()) : { sources: [] }
+    return jsonNoStore({ source: 'go-daemon', overview, ...sites, ...sources })
+  }
+
   if (action === 'environment') {
     const daemonRes = await tryGoDaemon('/api/v1/environment')
     if (daemonRes && daemonRes.ok) {

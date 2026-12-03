@@ -2,27 +2,46 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
+    branches: [main, dev]
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   bun:
+    name: Bun Quality, Tests & Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: bun install --frozen-lockfile
-      - run: bun run rules:lint
-      - run: bun run test:db
-      - run: bun run test:web
-      - run: bun run test:ui
-      - run: bun run lint
-      - run: bun run build:all
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Lint Firestore rules
+        run: bun run rules:lint
+      - name: Lint web app
+        run: bun run lint
+      - name: Run DB tests
+        run: bun run test:db
+      - name: Run Web tests
+        run: bun run test:web
+      - name: Run UI tests
+        run: bun run test:ui
+      - name: Build all packages & web
+        run: |
+          bun run --filter @avatar/ui build
+          bun run --filter @avatar/admin-shell build
+          bun run --filter @avatar/radar-ui build
+          bun run --filter @avatar/radar-ui-app build
+          bun run --filter @avatar/web build
 
   go:
+    name: Go Tests (RADAR, E-ISP, CALO)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,10 +50,14 @@ jobs:
           bun-version: latest
       - run: bun install --frozen-lockfile
       - name: Build RADAR embedded UI
-        run: bun run --filter @avatar/ui build && bun run --filter @avatar/admin-shell build && bun run --filter @avatar/radar-ui build && bun run --filter @avatar/radar-ui-app build
+        run: |
+          bun run --filter @avatar/ui build
+          bun run --filter @avatar/admin-shell build
+          bun run --filter @avatar/radar-ui build
+          bun run --filter @avatar/radar-ui-app build
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.26.11'
       - name: RADAR tests
         run: cd apps/radar && go test -race ./...
       - name: E-ISP tests
@@ -42,11 +65,33 @@ jobs:
       - name: CALO tests
         run: cd apps/calo && go test -race ./...
 
+  security:
+    name: Security & Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+      - name: Secret scan (Gitleaks)
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          $(go env GOPATH)/bin/gitleaks detect --source . --no-git --config .gitleaks.toml --redact --no-banner --exit-code 1
+      - name: Go vulnerability check (RADAR)
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          cd apps/radar && govulncheck ./...
+
   docker:
+    name: Docker Compose Validation & Smoke Test
     runs-on: ubuntu-latest
     needs: [bun, go]
     steps:
       - uses: actions/checkout@v4
+      - name: Validate docker-compose.yml
+        run: docker compose config --quiet
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Build web Docker image
@@ -56,6 +101,35 @@ jobs:
           file: ./Dockerfile
           push: false
           load: true
-          tags: avatar-mw-web:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          tags: avatar-mw-web:latest
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Build radar Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./apps/radar/Dockerfile
+          push: false
+          load: true
+          tags: avatar-mw-radar:latest
+          cache-from: type=gha,scope=radar
+          cache-to: type=gha,mode=max,scope=radar
+      - name: Start Docker Compose stack & verify healthchecks
+        run: |
+          cp .env.example .env
+          echo "RADAR_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
+          echo "RADAR_SESSION_SECRET=$(openssl rand -base64 32)" >> .env
+          docker compose up -d --no-build
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/api/v1/health && curl -fsS http://127.0.0.1:3000/api/health; then
+              echo "All services healthy!"
+              docker compose ps
+              docker compose down -v
+              exit 0
+            fi
+            sleep 3
+          done
+          docker compose ps
+          docker compose logs
+          docker compose down -v
+          exit 1

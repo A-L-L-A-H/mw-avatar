@@ -16,36 +16,24 @@ import (
 	"github.com/avatar-workshop/radar/internal/router"
 )
 
-const maxStoredObservations = 2000
-
-// ErrSetupAlreadyCompleted is returned when attempting to run initial superuser setup twice.
-var ErrSetupAlreadyCompleted = errors.New("initial RADAR superuser setup is already completed")
-
 // MemoryStore holds RADAR devices, observations, onboarding state, superuser hash,
-// router profiles, and environment monitoring configuration with local JSON persistence.
+// router profiles, users (RBAC), and environment monitoring configuration with local JSON persistence.
 type MemoryStore struct {
-	mu             sync.RWMutex
-	dataFile       string
-	seededDemo     bool
-	setup          model.SetupState
-	superuser      *model.SuperuserRecord
-	routers        map[string]model.RouterProfile
-	envMonitoring  model.EnvMonitorConfig
-	devices        map[string]model.Device
-	observations   []model.Observation
-	lastPersistErr error
-}
-
-// DefaultEnvMonitorConfig returns the standard real-signals-only monitoring config.
-func DefaultEnvMonitorConfig(now time.Time) model.EnvMonitorConfig {
-	return model.EnvMonitorConfig{
-		Enabled:                true,
-		AutoEnabledAt:          now.UTC(),
-		IncludeHostInterfaces:  true,
-		IncludeRuntimeMetrics:  true,
-		IncludeCollectorHealth: true,
-		IncludeStorageHealth:   true,
-	}
+	mu              sync.RWMutex
+	dataFile        string
+	seededDemo      bool
+	setup           model.SetupState
+	superuser       *model.SuperuserRecord
+	users           map[string]*model.User
+	routers         map[string]model.RouterProfile
+	sites           map[string]model.Site
+	envMonitoring   model.EnvMonitorConfig
+	devices         map[string]model.Device
+	observations    []model.Observation
+	edgeSyncHistory map[string]model.EdgeSyncRecord
+	edgeSpool       map[string]model.EdgeSpoolEntry // key = entry.ID
+	retentionPolicy model.RetentionPolicy
+	lastPersistErr  error
 }
 
 // New creates a new MemoryStore. If dataFile exists on disk it loads it safely while
@@ -53,11 +41,14 @@ func DefaultEnvMonitorConfig(now time.Time) model.EnvMonitorConfig {
 func New(dataFile string, seedDemo bool) (*MemoryStore, error) {
 	now := time.Now().UTC()
 	s := &MemoryStore{
-		dataFile:      strings.TrimSpace(dataFile),
-		routers:       make(map[string]model.RouterProfile),
-		envMonitoring: DefaultEnvMonitorConfig(now),
-		devices:       make(map[string]model.Device),
-		observations:  make([]model.Observation, 0, 128),
+		dataFile:        strings.TrimSpace(dataFile),
+		routers:         make(map[string]model.RouterProfile),
+		sites:           make(map[string]model.Site),
+		users:           make(map[string]*model.User),
+		envMonitoring:   DefaultEnvMonitorConfig(now),
+		devices:         make(map[string]model.Device),
+		observations:    make([]model.Observation, 0, 128),
+		edgeSyncHistory: make(map[string]model.EdgeSyncRecord),
 	}
 
 	if s.dataFile != "" {
@@ -74,6 +65,8 @@ func New(dataFile string, seedDemo bool) (*MemoryStore, error) {
 		s.observations = append(s.observations, observations...)
 		s.seededDemo = true
 	}
+
+	s.edgeSpool = make(map[string]model.EdgeSpoolEntry)
 
 	return s, nil
 }
@@ -103,6 +96,20 @@ func (s *MemoryStore) LastPersistError() error {
 func (s *MemoryStore) SetupStatus() (state model.SetupState, hasSuperuser bool, superuserName string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	// Check if any user exists (prefer users table over legacy superuser)
+	if len(s.users) > 0 {
+		// Find first superadmin or admin user
+		for _, u := range s.users {
+			if u.Role == model.RoleSuperAdmin || u.Role == model.RoleAdmin {
+				return s.setup, true, u.Username
+			}
+		}
+		// Fallback to first user
+		for _, u := range s.users {
+			return s.setup, true, u.Username
+		}
+	}
+	// Fallback to legacy superuser
 	if s.superuser != nil && s.superuser.PasswordHash != "" {
 		return s.setup, true, s.superuser.Username
 	}
@@ -210,6 +217,72 @@ func (s *MemoryStore) VerifySuperuser(username, password string) bool {
 	return auth.VerifyPassword(password, s.superuser.PasswordHash)
 }
 
+// ListSites returns sites sorted by name and ID.
+func (s *MemoryStore) ListSites() []model.Site {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	list := make([]model.Site, 0, len(s.sites))
+	for _, site := range s.sites {
+		list = append(list, site)
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Name == list[j].Name {
+			return list[i].ID < list[j].ID
+		}
+		return list[i].Name < list[j].Name
+	})
+	return list
+}
+
+func (s *MemoryStore) GetSite(id string) (*model.Site, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	site, ok := s.sites[id]
+	if !ok {
+		return nil, nil
+	}
+	return &site, nil
+}
+
+func (s *MemoryStore) UpsertSite(site model.Site) (model.Site, error) {
+	site.ID, site.Name = strings.TrimSpace(site.ID), strings.TrimSpace(site.Name)
+	site.Description, site.Location = strings.TrimSpace(site.Description), strings.TrimSpace(site.Location)
+	if site.ID == "" || site.Name == "" {
+		return model.Site{}, errors.New("site id and name are required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if old, ok := s.sites[site.ID]; ok {
+		site.CreatedAt = old.CreatedAt
+	} else if site.CreatedAt.IsZero() {
+		site.CreatedAt = now
+	}
+	for id, existing := range s.sites {
+		if id != site.ID && existing.Name == site.Name {
+			return model.Site{}, errors.New("site name already exists")
+		}
+	}
+	site.UpdatedAt = now
+	s.sites[site.ID] = site
+	return site, s.persistLocked()
+}
+
+func (s *MemoryStore) DeleteSite(id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.routers {
+		if r.SiteID == id {
+			return false, errors.New("site has assigned routers; move or unassign them before deletion")
+		}
+	}
+	if _, ok := s.sites[id]; !ok {
+		return false, nil
+	}
+	delete(s.sites, id)
+	return true, s.persistLocked()
+}
+
 // ListRouters returns a sorted copy of all configured router profiles.
 func (s *MemoryStore) ListRouters() []model.RouterProfile {
 	s.mu.RLock()
@@ -232,6 +305,12 @@ func (s *MemoryStore) UpsertRouter(profile model.RouterProfile) (model.RouterPro
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if strings.TrimSpace(validated.SiteID) != "" {
+		if _, ok := s.sites[validated.SiteID]; !ok {
+			return model.RouterProfile{}, errors.New("router site does not exist")
+		}
+	}
+	validated.Tags = normalizeTags(validated.Tags)
 	if existing, ok := s.routers[validated.ID]; ok {
 		validated.LastCheckedAt = existing.LastCheckedAt
 		validated.LastCheckOK = existing.LastCheckOK
@@ -434,6 +513,16 @@ func (s *MemoryStore) loadFromDisk() error {
 			s.routers[r.ID] = r
 		}
 	}
+	for _, site := range snap.Sites {
+		if site.ID != "" {
+			s.sites[site.ID] = site
+		}
+	}
+	for _, record := range snap.EdgeSyncHistory {
+		if record.BatchID != "" {
+			s.edgeSyncHistory[record.BatchID] = record
+		}
+	}
 	if snap.Superuser != nil && snap.Superuser.PasswordHash != "" {
 		copied := *snap.Superuser
 		s.superuser = &copied
@@ -477,16 +566,26 @@ func (s *MemoryStore) persistLocked() error {
 	}
 	setupCopy := s.setup
 	envCopy := s.envMonitoring
+	sites := make([]model.Site, 0, len(s.sites))
+	for _, site := range s.sites {
+		sites = append(sites, site)
+	}
+	edgeSyncHistory := make([]model.EdgeSyncRecord, 0, len(s.edgeSyncHistory))
+	for _, record := range s.edgeSyncHistory {
+		edgeSyncHistory = append(edgeSyncHistory, record)
+	}
 	snap := model.StateSnapshot{
-		Version:       model.Version,
-		SavedAt:       time.Now().UTC(),
-		SeededDemo:    s.seededDemo,
-		Setup:         &setupCopy,
-		Superuser:     s.superuser,
-		Routers:       routers,
-		EnvMonitoring: &envCopy,
-		Devices:       devices,
-		Observations:  s.observations,
+		Version:         model.Version,
+		SavedAt:         time.Now().UTC(),
+		SeededDemo:      s.seededDemo,
+		Setup:           &setupCopy,
+		Superuser:       s.superuser,
+		Routers:         routers,
+		Sites:           sites,
+		EdgeSyncHistory: edgeSyncHistory,
+		EnvMonitoring:   &envCopy,
+		Devices:         devices,
+		Observations:    s.observations,
 	}
 	encoded, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
@@ -497,4 +596,480 @@ func (s *MemoryStore) persistLocked() error {
 		return err
 	}
 	return os.Rename(tmp, s.dataFile)
+}
+
+// Close closes the store (no-op for MemoryStore, exists to satisfy Store interface).
+func (s *MemoryStore) Close() error {
+	return nil
+}
+
+// ============================================================
+// RBAC User Management Methods (MemoryStore stubs)
+// ============================================================
+
+func (s *MemoryStore) CreateUser(username, email, password string, role model.Role) (*model.User, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetUserByUsername(username string) (*model.User, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetUserByID(id string) (*model.User, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) ListUsers() ([]*model.User, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) UpdateUser(user *model.User) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) DeleteUser(id string) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) VerifyUserPassword(username, password string) bool {
+	return false
+}
+
+func (s *MemoryStore) LinkUserToNetworkIdentity(userID, networkIdentityID string) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+// ============================================================
+// Router Credential Encryption (MemoryStore stubs)
+// ============================================================
+
+func (s *MemoryStore) GetRouterWithCredentials(routerID string) (*model.RouterProfile, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+// ============================================================
+// Audit Log (MemoryStore stubs)
+// ============================================================
+
+func (s *MemoryStore) WriteAuditLog(entry *model.AuditLogEntry) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetAuditLog(limit, offset int) ([]*model.AuditLogEntry, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+// ============================================================
+// Network Identity & Device Sessions (AV-019) - MemoryStore stubs
+// ============================================================
+
+func (s *MemoryStore) UpsertNetworkIdentity(ni *model.NetworkIdentity) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetNetworkIdentityByMAC(routerID, macAddress string) (*model.NetworkIdentity, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) ListNetworkIdentities(routerID string) ([]*model.NetworkIdentity, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) UpsertDeviceSession(ds *model.DeviceSession) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetActiveDeviceSessions(networkIdentityID string) ([]*model.DeviceSession, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) ListDeviceSessions(routerID, sessionType string, activeOnly bool, limit int) ([]*model.DeviceSession, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) EndDeviceSession(sessionID string, endedAt time.Time) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+// ============================================================
+// Traffic Aggregation (AV-020) - MemoryStore stubs
+// ============================================================
+
+func (s *MemoryStore) UpsertTrafficBucket(tb *model.TrafficBucket) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetTrafficBuckets(routerID, bucketType string, limit int) ([]*model.TrafficBucket, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) UpdateRouterSourceHealth(routerID, health, lastError string, consecutiveFailures int) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetRouterSourceHealth(routerID string) (health string, lastError string, consecutiveFailures int, err error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	r, ok := s.routers[routerID]
+	if !ok {
+		return "unknown", "", 0, nil
+	}
+	if r.LastCheckedAt.IsZero() {
+		return "unknown", "", 0, nil
+	}
+	if r.LastCheckOK {
+		return "healthy", "", 0, nil
+	}
+	return "degraded", r.LastCheckNote, 1, nil
+}
+
+// ============================================================
+// Backup/Restore (AV-022) - MemoryStore stubs
+// ============================================================
+
+func (s *MemoryStore) CreateBackupMetadata(bm *model.BackupMetadata) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) ListBackupMetadata(limit int) ([]*model.BackupMetadata, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) ExportFullSnapshot() (model.StateSnapshot, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	devices := make([]model.Device, 0, len(s.devices))
+	for _, d := range s.devices {
+		devices = append(devices, d)
+	}
+	routers := make([]model.RouterProfile, 0, len(s.routers))
+	for _, r := range s.routers {
+		r.EncryptedPassword = ""
+		routers = append(routers, r)
+	}
+	sites := make([]model.Site, 0, len(s.sites))
+	for _, site := range s.sites {
+		sites = append(sites, site)
+	}
+	edgeSyncHistory := make([]model.EdgeSyncRecord, 0, len(s.edgeSyncHistory))
+	for _, record := range s.edgeSyncHistory {
+		edgeSyncHistory = append(edgeSyncHistory, record)
+	}
+	setup, env := s.setup, s.envMonitoring
+	return model.StateSnapshot{Version: model.Version, SavedAt: time.Now().UTC(), SeededDemo: s.seededDemo, Setup: &setup,
+		Superuser: s.superuser, Routers: routers, Sites: sites, EdgeSyncHistory: edgeSyncHistory, EnvMonitoring: &env, Devices: devices,
+		Observations: append([]model.Observation(nil), s.observations...)}, nil
+}
+
+func (s *MemoryStore) ImportFullSnapshot(snap model.StateSnapshot) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.devices = make(map[string]model.Device, len(snap.Devices))
+	for _, d := range snap.Devices {
+		s.devices[d.ID] = d
+	}
+	s.routers = make(map[string]model.RouterProfile, len(snap.Routers))
+	for _, r := range snap.Routers {
+		s.routers[r.ID] = r
+	}
+	s.sites = make(map[string]model.Site, len(snap.Sites))
+	for _, site := range snap.Sites {
+		s.sites[site.ID] = site
+	}
+	s.edgeSyncHistory = make(map[string]model.EdgeSyncRecord, len(snap.EdgeSyncHistory))
+	for _, record := range snap.EdgeSyncHistory {
+		s.edgeSyncHistory[record.BatchID] = record
+	}
+	s.observations = append([]model.Observation(nil), snap.Observations...)
+	s.seededDemo = snap.SeededDemo
+	if snap.Setup != nil {
+		s.setup = *snap.Setup
+	}
+	if snap.Superuser != nil {
+		copied := *snap.Superuser
+		s.superuser = &copied
+	}
+	if snap.EnvMonitoring != nil {
+		s.envMonitoring = *snap.EnvMonitoring
+	}
+	return s.persistLocked()
+}
+
+// ============================================================
+// Flow Records (AV-023 NetFlow/IPFIX) - MemoryStore stubs
+// ============================================================
+
+func (s *MemoryStore) UpsertFlowRecords(records []model.FlowRecord) int {
+	return 0
+}
+
+func (s *MemoryStore) GetFlowRecords(routerID, exporterID string, limit int) ([]*model.FlowRecord, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetFlowRecordsByTime(routerID string, start, end time.Time, limit int) ([]*model.FlowRecord, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) UpsertSyslogEvents(events []model.SyslogEvent) int { return 0 }
+
+func (s *MemoryStore) GetSyslogEvents(routerID string, severity *int, limit int) ([]*model.SyslogEvent, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetSyslogEventsByTime(routerID string, start, end time.Time, severity *int, limit int) ([]*model.SyslogEvent, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) DeleteSyslogEventsBefore(routerID string, cutoff time.Time) int { return 0 }
+
+func (s *MemoryStore) IngestEdgeSyncBatch(batch model.EdgeSyncBatch) (bool, int, int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if strings.TrimSpace(batch.BatchID) == "" {
+		return false, 0, 0, errors.New("edge sync batch id is required")
+	}
+	if _, ok := s.edgeSyncHistory[batch.BatchID]; ok {
+		return true, 0, 0, nil
+	}
+	for _, device := range batch.Devices {
+		if strings.TrimSpace(device.ID) == "" {
+			return false, 0, 0, errors.New("edge sync device id is required")
+		}
+	}
+	for _, observation := range batch.Observations {
+		if strings.TrimSpace(observation.ID) == "" {
+			return false, 0, 0, errors.New("edge sync observation id is required")
+		}
+	}
+
+	// Keep rollback copies so failed persistence cannot leave a claimed batch or
+	// partially ingested telemetry in the in-memory store.
+	previousDevices := make(map[string]model.Device, len(s.devices))
+	for id, device := range s.devices {
+		previousDevices[id] = device
+	}
+	previousObservations := append([]model.Observation(nil), s.observations...)
+	previousHistory := make(map[string]model.EdgeSyncRecord, len(s.edgeSyncHistory))
+	for id, record := range s.edgeSyncHistory {
+		previousHistory[id] = record
+	}
+
+	for _, device := range batch.Devices {
+		s.devices[device.ID] = device
+	}
+	newObservations := make([]model.Observation, 0, len(batch.Observations))
+	seen := make(map[string]struct{}, len(s.observations)+len(batch.Observations))
+	for _, observation := range s.observations {
+		seen[observation.ID] = struct{}{}
+	}
+	for _, observation := range batch.Observations {
+		if _, exists := seen[observation.ID]; exists {
+			continue
+		}
+		seen[observation.ID] = struct{}{}
+		if observation.Timestamp.IsZero() {
+			observation.Timestamp = batch.SentAt
+		}
+		if batch.RouterID != "" {
+			observation.Router = batch.RouterID
+		}
+		newObservations = append(newObservations, observation)
+	}
+	s.observations = append(newObservations, s.observations...)
+	if len(s.observations) > maxStoredObservations {
+		s.observations = s.observations[:maxStoredObservations]
+	}
+	s.edgeSyncHistory[batch.BatchID] = model.EdgeSyncRecord{
+		BatchID: batch.BatchID, SiteID: batch.SiteID, RouterID: batch.RouterID,
+		ReceivedAt: time.Now().UTC(), ObservationCount: len(batch.Observations), DeviceCount: len(batch.Devices),
+	}
+	if err := s.persistLocked(); err != nil {
+		s.devices = previousDevices
+		s.observations = previousObservations
+		s.edgeSyncHistory = previousHistory
+		return false, 0, 0, err
+	}
+	return false, len(newObservations), len(batch.Devices), nil
+}
+
+// GetPendingEdgeSpool returns up to `limit` pending batches whose next_attempt <= now.
+func (s *MemoryStore) GetPendingEdgeSpool(limit int) ([]model.EdgeSpoolEntry, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if limit <= 0 {
+		limit = 10
+	}
+	now := time.Now().UTC()
+	var entries []model.EdgeSpoolEntry
+	for _, e := range s.edgeSpool {
+		if e.Status == "pending" && !e.NextAttempt.After(now) {
+			entries = append(entries, e)
+			if len(entries) >= limit {
+				break
+			}
+		}
+	}
+	return entries, nil
+}
+
+// InsertEdgeSpool adds a new batch to the durable edge spool.
+func (s *MemoryStore) InsertEdgeSpool(entry model.EdgeSpoolEntry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if entry.ID == "" {
+		entry.ID = fmt.Sprintf("spool-%d", time.Now().UTC().UnixNano())
+	}
+	if entry.CreatedAt.IsZero() {
+		entry.CreatedAt = time.Now().UTC()
+	}
+	if entry.NextAttempt.IsZero() {
+		entry.NextAttempt = time.Now().UTC()
+	}
+	if entry.Status == "" {
+		entry.Status = "pending"
+	}
+
+	s.edgeSpool[entry.ID] = entry
+	return s.persistLocked()
+}
+
+// MarkEdgeSpoolSent marks a spooled batch as delivered.
+func (s *MemoryStore) MarkEdgeSpoolSent(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if e, ok := s.edgeSpool[id]; ok {
+		e.Status = "sent"
+		e.LastError = ""
+		s.edgeSpool[id] = e
+	}
+	return s.persistLocked()
+}
+
+// UpdateEdgeSpoolAttempt records a failed attempt and schedules the next retry.
+func (s *MemoryStore) UpdateEdgeSpoolAttempt(id string, attempt int, nextAttempt time.Time, lastError string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if e, ok := s.edgeSpool[id]; ok {
+		e.AttemptCount = attempt
+		e.NextAttempt = nextAttempt
+		e.LastError = lastError
+		s.edgeSpool[id] = e
+	}
+	return s.persistLocked()
+}
+
+// PoisonEdgeSpool marks a batch as permanently failed (non-retriable).
+func (s *MemoryStore) PoisonEdgeSpool(id string, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if e, ok := s.edgeSpool[id]; ok {
+		e.Status = "poisoned"
+		e.LastError = reason
+		s.edgeSpool[id] = e
+	}
+	return s.persistLocked()
+}
+
+// GetRetentionPolicy returns the configured retention policy.
+func (s *MemoryStore) GetRetentionPolicy() (model.RetentionPolicy, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.retentionPolicy, nil
+}
+
+// SaveRetentionPolicy saves the retention policy.
+func (s *MemoryStore) SaveRetentionPolicy(policy model.RetentionPolicy) error {
+	if policy.ObservationDays < 0 || policy.TrafficBucketDays < 0 ||
+		policy.DeviceSessionDays < 0 || policy.AuditLogDays < 0 ||
+		policy.EdgeSyncHistoryDays < 0 || policy.EdgeSpoolSentDays < 0 {
+		return fmt.Errorf("retention days must be >= 0")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if policy.UpdatedAt == nil {
+		policy.UpdatedAt = &now
+	}
+	s.retentionPolicy = policy
+	return s.persistLocked()
+}
+
+// EnforceRetention deletes expired records from the in-memory store.
+func (s *MemoryStore) EnforceRetention(now time.Time) (model.RetentionPurgeResult, error) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	res := model.RetentionPurgeResult{ExecutedAt: now}
+	p := s.retentionPolicy
+
+	if p.ObservationDays > 0 {
+		cutoff := now.AddDate(0, 0, -p.ObservationDays)
+		kept := s.observations[:0]
+		for _, o := range s.observations {
+			if o.Timestamp.Before(cutoff) {
+				res.ObservationsDeleted++
+			} else {
+				kept = append(kept, o)
+			}
+		}
+		s.observations = kept
+	}
+
+	if p.EdgeSyncHistoryDays > 0 {
+		cutoff := now.AddDate(0, 0, -p.EdgeSyncHistoryDays)
+		for k, v := range s.edgeSyncHistory {
+			if v.ReceivedAt.Before(cutoff) {
+				delete(s.edgeSyncHistory, k)
+				res.EdgeSyncDeleted++
+			}
+		}
+	}
+
+	if p.EdgeSpoolSentDays > 0 {
+		cutoff := now.AddDate(0, 0, -p.EdgeSpoolSentDays)
+		for k, v := range s.edgeSpool {
+			if (v.Status == "sent" || v.Status == "poisoned") && v.CreatedAt.Before(cutoff) {
+				delete(s.edgeSpool, k)
+				res.EdgeSpoolDeleted++
+			}
+		}
+	}
+
+	if err := s.persistLocked(); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+// AV-025 classification sources are not persisted by the in-memory store; the classifier
+// falls back to its compiled default table.
+func (s *MemoryStore) UpsertClassificationSource(source model.ClassificationSource) error {
+	return errors.New("classification sources are not implemented in MemoryStore")
+}
+func (s *MemoryStore) ListClassificationSources(includeDisabled bool) ([]model.ClassificationSource, error) {
+	return nil, nil
+}
+func (s *MemoryStore) GetClassificationSource(id string) (*model.ClassificationSource, error) {
+	return nil, nil
+}
+func (s *MemoryStore) DeleteClassificationSource(id string) (bool, error) { return false, nil }
+func (s *MemoryStore) UpsertClassificationRule(rule model.ClassificationRule) error {
+	return errors.New("classification rules are not implemented in MemoryStore")
+}
+func (s *MemoryStore) DeleteClassificationRule(id string) (bool, error) { return false, nil }
+func (s *MemoryStore) ActiveClassificationRules(now time.Time) ([]model.ClassificationRule, error) {
+	return nil, nil
 }

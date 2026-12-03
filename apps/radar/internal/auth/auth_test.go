@@ -28,7 +28,7 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("NewSessionManager failed: %v", err)
 	}
 	now := time.Now().UTC()
-	token, claims, err := mgr.Issue("rezza", now)
+	token, claims, err := mgr.Issue("rezza", "viewer", now)
 	if err != nil {
 		t.Fatalf("Issue failed: %v", err)
 	}

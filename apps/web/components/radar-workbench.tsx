@@ -236,6 +236,8 @@ const [routers, setRouters] = useState<RadarRouter[]>([])
   const [routerTestResult, setRouterTestResult] = useState<Record<string, unknown> | null>(null)
   const [diagBusy, setDiagBusy] = useState(false)
   const [diagError, setDiagError] = useState<string | null>(null)
+  const [liveSites, setLiveSites] = useState<Array<Record<string, unknown>>>([])
+  const [liveSources, setLiveSources] = useState<Array<Record<string, unknown>>>([])
 
   // New router form state
   const [routerPreset, setRouterPreset] = useState<'syslog' | 'rest-http' | 'rest-https'>('rest-https')
@@ -520,6 +522,30 @@ const [routers, setRouters] = useState<RadarRouter[]>([])
       setSetupStatus(data)
     } catch (err) {
       setDiagError(err instanceof Error ? err.message : 'Setup status fetch failed.')
+    } finally {
+      setDiagBusy(false)
+    }
+  }
+
+  async function handleFetchLiveDashboard() {
+    setDiagBusy(true)
+    setDiagError(null)
+    try {
+      const res = await fetch('/api/radar', {
+        method: 'POST',
+        headers: getRadarSandboxHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ action: 'radar-dashboard' }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(extractErrorText(data.error, 'Failed to fetch live RADAR dashboard.'))
+      setOverview(data.overview as RadarOverview)
+      setLiveSites((data.sites ?? []) as Array<Record<string, unknown>>)
+      setLiveSources((data.sources ?? []) as Array<Record<string, unknown>>)
+      setSource('go-daemon')
+      setSelectedDeviceId(null)
+      setSelectedCategory(null)
+    } catch (err) {
+      setDiagError(err instanceof Error ? err.message : 'Live dashboard fetch failed.')
     } finally {
       setDiagBusy(false)
     }
@@ -1133,7 +1159,31 @@ const [routers, setRouters] = useState<RadarRouter[]>([])
                   </div>
 
                   <div className="radar-diag-section">
-                    <span className="mono-label">03 / ROUTER PROFILES & CONNECTIVITY TEST</span>
+                    <span className="mono-label">03 / MULTI-SITE & CLASSIFICATION SOURCES</span>
+                    <div className="radar-wb-btn-row">
+                      <button
+                        type="button"
+                        className="radar-btn radar-btn-sm"
+                        onClick={() => void handleFetchLiveDashboard()}
+                        disabled={diagBusy}
+                      >
+                        {diagBusy ? 'Mengambil...' : locale === 'id' ? 'Muat Dashboard Live' : 'Load Live Dashboard'}
+                      </button>
+                    </div>
+                    <div className="radar-field-row">
+                      <div>
+                        <span className="mono-label">{locale === 'id' ? 'SITUS' : 'SITES'}</span>
+                        <pre className="radar-code-preview">{JSON.stringify(liveSites, null, 2)}</pre>
+                      </div>
+                      <div>
+                        <span className="mono-label">{locale === 'id' ? 'SUMBER KLASIFIKASI' : 'CLASSIFICATION SOURCES'}</span>
+                        <pre className="radar-code-preview">{JSON.stringify(liveSources, null, 2)}</pre>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="radar-diag-section">
+                    <span className="mono-label">04 / ROUTER PROFILES & CONNECTIVITY TEST</span>
                     <div className="radar-wb-btn-row">
                       <button
                         type="button"

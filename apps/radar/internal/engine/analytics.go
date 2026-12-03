@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"time"
@@ -8,10 +9,21 @@ import (
 	"github.com/avatar-workshop/radar/internal/model"
 )
 
-// BuildOverview aggregates devices and observable signals into a single RADAR snapshot.
+// BuildOverview aggregates devices and observable signals into a single RADAR snapshot in UTC.
 func BuildOverview(devices []model.Device, observations []model.Observation, now time.Time) model.Overview {
+	return BuildOverviewInLocation(devices, observations, now, time.UTC)
+}
+
+// BuildOverviewInLocation aggregates devices and observable signals, labelling the rolling
+// hourly traffic buckets in loc so a report rendered for a chosen timezone shows hours that
+// align with that timezone's clock. Timestamps are never shifted; only bucket boundaries and
+// the peak-hour label follow loc.
+func BuildOverviewInLocation(devices []model.Device, observations []model.Observation, now time.Time, loc *time.Location) model.Overview {
 	if now.IsZero() {
 		now = time.Now().UTC()
+	}
+	if loc == nil {
+		loc = time.UTC
 	}
 
 	devMap := make(map[string]model.Device, len(devices))
@@ -32,14 +44,24 @@ func BuildOverview(devices []model.Device, observations []model.Observation, now
 	}
 	catMap := make(map[string]*catAgg)
 
-	// Prepare rolling 12-hour traffic buckets ending at anchor hour.
-	anchorHour := now.Truncate(time.Hour)
+	// Prepare rolling 12-hour traffic buckets ending at the anchor hour on loc's wall clock,
+	// so a report rendered for another timezone shows local hour boundaries rather than UTC ones.
+	localNow := now.In(loc)
+	anchorHour := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), localNow.Hour(), 0, 0, 0, loc)
 	buckets := make([]model.TrafficBucket, 12)
 	bucketIndex := make(map[string]int, 12)
 	for i := 0; i < 12; i++ {
 		t := anchorHour.Add(-time.Duration(11-i) * time.Hour)
 		label := t.Format("15:00")
-		buckets[i] = model.TrafficBucket{HourLabel: label}
+		buckets[i] = model.TrafficBucket{
+			ID:          fmt.Sprintf("tb-overview-%s-%d", "hourly", t.Unix()),
+			RouterID:    "overview",
+			BucketType:  "hourly",
+			BucketStart: t,
+			BucketEnd:   t.Add(time.Hour),
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
 		bucketIndex[label] = i
 	}
 
@@ -71,11 +93,11 @@ func BuildOverview(devices []model.Device, observations []model.Observation, now
 			agg.domains[obs.Domain] += bytesTotal
 		}
 
-		hLabel := obs.Timestamp.UTC().Truncate(time.Hour).Format("15:00")
+		hLabel := obs.Timestamp.In(loc).Format("15:00")
 		if idx, exists := bucketIndex[hLabel]; exists {
 			buckets[idx].RxBytes += obs.RxBytes
 			buckets[idx].TxBytes += obs.TxBytes
-			buckets[idx].Queries++
+			buckets[idx].PacketCount++
 		}
 	}
 
@@ -132,12 +154,12 @@ func BuildOverview(devices []model.Device, observations []model.Observation, now
 		topCategory = categories[0].Category
 	}
 
-	peakHour := buckets[len(buckets)-1].HourLabel
+	peakHour := buckets[len(buckets)-1].BucketStart.Format("15:00")
 	var peakBytes int64 = -1
 	for _, b := range buckets {
 		if total := b.RxBytes + b.TxBytes; total > peakBytes {
 			peakBytes = total
-			peakHour = b.HourLabel
+			peakHour = b.BucketStart.Format("15:00")
 		}
 	}
 

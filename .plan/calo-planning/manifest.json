@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0.0",
+  "plan_id": "calo-planning",
+  "title": "CALO Universal AI Gateway and MoE Orchestration Platform",
+  "repo": {
+    "org": "local",
+    "name": "repo",
+    "target_branch": "main"
+  },
+  "adr_file": ".plan/calo-planning/ADR-001-calo-planning.md",
+  "execution_policy": {
+    "max_attempts_per_task": 3,
+    "default_model_tier": "fast",
+    "escalation_chain": [
+      "fast",
+      "standard",
+      "deep",
+      "human"
+    ],
+    "require_clean_scope": true,
+    "auto_commit": false
+  },
+  "projections": {
+    "github_fold_mode": "wave",
+    "taskos_project": "calo-planning",
+    "orm_project_code": "calo-planning"
+  },
+  "waves": [
+    {
+      "id": "W0",
+      "title": "Wave 0",
+      "wave_file": ".plan/calo-planning/waves/W0.json",
+      "depends_on": []
+    }
+  ],
+  "documents": []
+}

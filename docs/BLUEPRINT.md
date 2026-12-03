@@ -4,7 +4,7 @@
 **Parent brand:** AVATAR  
 **Category:** Independent Systems Workshop  
 **Primary line:** WE BUILD THE STUFF THAT MAKES THE STUFF WORK.  
-**Signature:** A LITTLE CHAOS. A LOT OF ENGINEERING.
+**Signature:** A LITTLE ROGUE. A LOT OF ENGINEERING.
 
 ## 1. What AVATAR is
 
@@ -34,7 +34,7 @@ No transformation theatre. No mystery-box technology. No fancy presentation hidi
 
 Just useful systems, built with curiosity, a little rebellion, and proper engineering.
 
-**AVATAR. A little chaos. A lot of engineering.**
+**AVATAR. A little rogue. A lot of engineering.**
 
 ## 3. Business architecture
 
@@ -96,22 +96,27 @@ Copy rules: lead with a real problem; say what AVATAR actually does; explain val
 
 ## 6. Visual DNA
 
-**Creative direction: Analog chaos meets digital engineering.** Interpret the spirit of independent internet culture (roughly 1995–2005), underground computer magazines, Xerox zines, photocopied gig flyers, industrial equipment labels, DIY engineering and experimental graphic design through a contemporary, usable identity. This is not a retro website recreation.
+**Creative direction: Analog chaos meets digital engineering — Sang Saka Merah signal on Perak Kapur paper.** Interpret the spirit of independent internet culture (roughly 1995–2005), underground computer magazines, Xerox zines, photocopied gig flyers, industrial equipment labels, DIY engineering and experimental graphic design through a contemporary, usable identity. This is not a retro website recreation.
 
-Palette:
-| Token | Hex | Use |
-|---|---|---|
-| Asphalt | #171816 | Primary dark ink/background |
-| Paper | #EAE7DD | Warm light surface |
-| Acid | #D7F04B | Accent and emphasis |
-| Signal Orange | #F15A38 | Occasional high-energy accent |
-| Dust | #88867E | Secondary text and neutral |
+Palette (canonical source: `packages/ui/tokens.json`):
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| Merah | #CE1126 | #E51932 | Primary signal: accents, status shear, focus ring |
+| Merah Deep | #9E0B1C | #B80D22 | Pressed/hover state |
+| Merah on Dark | — | #FF5A6A | Lifted crimson for text/icons on obsidian |
+| Perak | #E6E2D8 | #ECE8DF | Archival chalk highlight, reversed ink |
+| Perak Deep | #D5D0C6 | #DAD5CA | Dividers and paper plates |
+| Ink | #111214 | #F7F6F4 | Primary text |
+| Paper | #FAF9F7 | #0F1012 | Page ground |
+| Surface | #F2F0EC | #18191D | Raised panels |
+| Dust | #66686E | #A5A7AD | Secondary text |
+| Muted | #4A4C52 | #CBCCD2 | Tertiary text |
 
-Black and warm paper are equally important. Do not make the whole website dark or neon.
+Paper ground and obsidian ground are equally important. Accent budget: roughly 10% of any surface carries high-intent Merah; the rest is ink, paper and perak. Do not make the whole website dark or neon.
 
 Typography: heavy condensed editorial display face; readable sans-serif body; monospaced technical labels. Suggested families: Barlow Condensed, IBM Plex Sans and IBM Plex Mono, subject to licensing and loading strategy. Avoid an Inter-only identity.
 
-Graphic vocabulary: subtle Xerox/halftone texture, clipped geometry, negative space, industrial labels, serial numbers, registration marks, technical annotations, rulers, assembly diagrams, offset grids, cropped imagery, custom vector linework and recurring geometry derived from the Split-A symbol.
+Graphic vocabulary: subtle Xerox/halftone texture, clipped geometry, negative space, industrial labels, serial numbers, registration marks, technical annotations, rulers, assembly diagrams, offset grids, cropped imagery, custom vector linework and recurring geometry derived from the Split-A symbol. The 22° shear (`splitAngle: -22deg`) recurs as the crossbar of the mark and as the angle of status bars, dividers and clipped panel edges.
 
 ### Anti-template / anti-AI-generated directive
 
@@ -132,7 +137,7 @@ Create three vector studies:
 
 Select and refine one primary mark. Exploration variants are not three competing production logos.
 
-Deliverables: horizontal lockup, stacked lockup, standalone symbol, wordmark-only, black/reversed-white/acid variants, favicon and app icon. Clean SVG assets: avatar-mark.svg, avatar-wordmark.svg, avatar-lockup.svg, avatar-lockup-reversed.svg, avatar-icon.svg and favicon.svg. Must work as one-color stamp and remain recognizable at 16, 32, 64 px and large format. No gradient dependency, raster AI logo, emoji or stock icon. Build reusable AvatarLogo and AvatarMark components.
+Deliverables: horizontal lockup, stacked lockup, standalone symbol, wordmark-only, Merah-on-Perak / Ink-on-Perak / reversed-Perak-on-obsidian variants, favicon and app icon. Clean SVG assets: avatar-mark.svg, avatar-wordmark.svg, avatar-lockup.svg, avatar-lockup-reversed.svg, avatar-icon.svg and favicon.svg. Must work as one-color stamp and remain recognizable at 16, 32, 64 px and large format. No gradient dependency, raster AI logo, emoji or stock icon. Build reusable AvatarLogo and AvatarMark components.
 
 ## 8. Website information architecture
 
@@ -177,7 +182,7 @@ Approach heading: SMALL START. REAL SYSTEMS. ROOM TO GROW. Process: find the act
 
 Final CTA: SO... WHAT ARE WE FIXING TODAY? Support: Got a network problem? Need a server? Want a tool built? Or have something weird that doesn't fit into a neat category? CTA: SHOW US THE MESS.
 
-Footer: AVATAR / INDEPENDENT SYSTEMS WORKSHOP / A LITTLE CHAOS. A LOT OF ENGINEERING.
+Footer: AVATAR / INDEPENDENT SYSTEMS WORKSHOP / A LITTLE ROGUE. A LOT OF ENGINEERING.
 
 ### RADAR product page
 

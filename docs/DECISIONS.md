@@ -27,6 +27,7 @@ This file records decisions that should not be casually reopened during implemen
 | D-021 | Do not invent customers, metrics, testimonials, certifications, service guarantees or product capabilities. | Locked | Credibility depends on verifiable claims. |
 | D-022 | Exact OS packaging, first pilot router model/RouterOS version and collector intervals are validated in lab before being advertised. | Open validation | Hardware, version, topology and workload materially affect support. |
 | D-023 | Administrator-created Member accounts and a gated My Usage view are part of local MVP; sensitive categories remain network-aggregate only. | Locked | Satisfies registered-user access without exposing global network or sensitive personal-category data. |
+| D-024 | Visual identity uses the Sang Saka Merah / Perak Kapur palette (Merah `#CE1126` light / `#E51932` dark, Perak `#E6E2D8` / `#ECE8DF`, ink/paper/surface as in `packages/ui/tokens.json`) with the 22° Split-A shear and a ~10% accent budget; signature voice is "A LITTLE ROGUE. A LOT OF ENGINEERING." | Locked | Approved direction. Replaces the earlier Asphalt/Paper/Acid palette and "A LITTLE CHAOS" signature, which no longer match the implemented token source. Tokens are generated from `packages/ui/tokens.json`; CSS must not be hand-edited. |
 
 ## Change process
 
@@ -39,4 +40,4 @@ For any proposed reversal:
 
 ## Coding gate
 
-D-001 through D-023 are the current product/architecture baseline. D-022 must be validated during the first technical discovery/lab step, not guessed in marketing copy.
+D-001 through D-024 are the current product/architecture baseline. D-022 must be validated during the first technical discovery/lab step, not guessed in marketing copy.

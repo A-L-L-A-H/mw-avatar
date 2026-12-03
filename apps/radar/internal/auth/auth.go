@@ -14,33 +14,103 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/argon2"
 )
 
 const (
-	pbkdf2Iterations = 120000
-	saltBytes        = 16
-	derivedKeyBytes  = 32
-	minPasswordLen   = 10
+	// Argon2id parameters (OWASP recommended baseline)
+	argon2Time    = 3
+	argon2Memory  = 64 * 1024 // 64 MB
+	argon2Threads = 4
+	argon2KeyLen  = 32
+	argon2SaltLen = 16
+
+	minPasswordLen    = 10
 	defaultSessionTTL = 12 * time.Hour
 )
 
-// HashPassword derives a salted PBKDF2-HMAC-SHA256 hash using Go's standard library only.
-// Format: pbkdf2-sha256$<iterations>$<saltHex>$<hashHex>
+// HashPassword derives a salted Argon2id hash.
+// Format: argon2id$v=19$m=65536,t=3,p=4$<saltHex>$<hashHex>
 func HashPassword(password string) (string, error) {
 	if len(password) < minPasswordLen {
 		return "", fmt.Errorf("password must be at least %d characters", minPasswordLen)
 	}
-	salt := make([]byte, saltBytes)
+	salt := make([]byte, argon2SaltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("failed to generate salt: %w", err)
 	}
-	dk := pbkdf2SHA256([]byte(password), salt, pbkdf2Iterations, derivedKeyBytes)
-	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", pbkdf2Iterations, hex.EncodeToString(salt), hex.EncodeToString(dk)), nil
+	hash := argon2.IDKey([]byte(password), salt, argon2Time, argon2Memory, argon2Threads, argon2KeyLen)
+	return fmt.Sprintf("argon2id$v=19$m=%d,t=%d,p=%d$%s$%s",
+		argon2Memory, argon2Time, argon2Threads,
+		hex.EncodeToString(salt), hex.EncodeToString(hash)), nil
 }
 
-// VerifyPassword checks a plaintext password against a stored PBKDF2-HMAC-SHA256 hash
+// VerifyPassword checks a plaintext password against a stored Argon2id or legacy PBKDF2 hash
 // using constant-time comparison.
 func VerifyPassword(password, encodedHash string) bool {
+	if strings.HasPrefix(encodedHash, "argon2id$") {
+		return verifyArgon2id(password, encodedHash)
+	}
+	if strings.HasPrefix(encodedHash, "pbkdf2-sha256$") {
+		return verifyPBKDF2(password, encodedHash)
+	}
+	return false
+}
+
+func verifyArgon2id(password, encodedHash string) bool {
+	// argon2id$v=19$m=65536,t=3,p=4$<saltHex>$<hashHex>
+	parts := strings.Split(encodedHash, "$")
+	if len(parts) != 5 || parts[0] != "argon2id" || parts[1] != "v=19" {
+		return false
+	}
+	// Parse memory, time, threads from parts[2]
+	params := strings.Split(parts[2], ",")
+	if len(params) != 3 {
+		return false
+	}
+	var memory, timeVal uint32
+	var threads uint8
+	for _, p := range params {
+		kv := strings.Split(p, "=")
+		if len(kv) != 2 {
+			return false
+		}
+		switch kv[0] {
+		case "m":
+			v, err := strconv.ParseUint(kv[1], 10, 32)
+			if err != nil {
+				return false
+			}
+			memory = uint32(v)
+		case "t":
+			v, err := strconv.ParseUint(kv[1], 10, 32)
+			if err != nil {
+				return false
+			}
+			timeVal = uint32(v)
+		case "p":
+			v, err := strconv.ParseUint(kv[1], 10, 8)
+			if err != nil {
+				return false
+			}
+			threads = uint8(v)
+		}
+	}
+	salt, err := hex.DecodeString(parts[3])
+	if err != nil || len(salt) != argon2SaltLen {
+		return false
+	}
+	expected, err := hex.DecodeString(parts[4])
+	if err != nil || len(expected) != argon2KeyLen {
+		return false
+	}
+	actual := argon2.IDKey([]byte(password), salt, timeVal, memory, threads, argon2KeyLen)
+	return subtle.ConstantTimeCompare(actual, expected) == 1
+}
+
+func verifyPBKDF2(password, encodedHash string) bool {
+	// pbkdf2-sha256$<iterations>$<saltHex>$<hashHex>
 	parts := strings.Split(encodedHash, "$")
 	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
 		return false
@@ -97,6 +167,7 @@ type SessionClaims struct {
 	IssuedAt  time.Time `json:"issuedAt"`
 	ExpiresAt time.Time `json:"expiresAt"`
 	TokenID   string    `json:"tokenId"`
+	Role      string    `json:"role"` // "superadmin", "admin", "analyst", "viewer", "member"
 }
 
 // SessionManager issues, verifies, and revokes HMAC-SHA256 signed Bearer tokens.
@@ -129,11 +200,14 @@ func NewSessionManager(secret string, ttl time.Duration) (*SessionManager, error
 	}, nil
 }
 
-// Issue generates a signed session token for username.
-func (m *SessionManager) Issue(username string, now time.Time) (string, SessionClaims, error) {
+// Issue generates a signed session token for username with role.
+func (m *SessionManager) Issue(username, role string, now time.Time) (string, SessionClaims, error) {
 	username = strings.TrimSpace(username)
 	if username == "" {
 		return "", SessionClaims{}, errors.New("username is required")
+	}
+	if role == "" {
+		role = "viewer"
 	}
 	idBytes := make([]byte, 12)
 	if _, err := rand.Read(idBytes); err != nil {
@@ -144,8 +218,9 @@ func (m *SessionManager) Issue(username string, now time.Time) (string, SessionC
 		IssuedAt:  now.UTC(),
 		ExpiresAt: now.UTC().Add(m.ttl),
 		TokenID:   hex.EncodeToString(idBytes),
+		Role:      role,
 	}
-	payload := fmt.Sprintf("%s|%d|%d|%s", claims.Username, claims.IssuedAt.Unix(), claims.ExpiresAt.Unix(), claims.TokenID)
+	payload := fmt.Sprintf("%s|%d|%d|%s|%s", claims.Username, claims.IssuedAt.Unix(), claims.ExpiresAt.Unix(), claims.TokenID, claims.Role)
 	encoded := base64.RawURLEncoding.EncodeToString([]byte(payload))
 	sig := m.sign(encoded)
 	return encoded + "." + sig, claims, nil
@@ -166,7 +241,7 @@ func (m *SessionManager) Verify(token string, now time.Time) (SessionClaims, boo
 		return SessionClaims{}, false
 	}
 	fields := strings.Split(string(raw), "|")
-	if len(fields) != 4 {
+	if len(fields) != 5 {
 		return SessionClaims{}, false
 	}
 	iatUnix, err1 := strconv.ParseInt(fields[1], 10, 64)
@@ -190,6 +265,7 @@ func (m *SessionManager) Verify(token string, now time.Time) (SessionClaims, boo
 		IssuedAt:  time.Unix(iatUnix, 0).UTC(),
 		ExpiresAt: exp,
 		TokenID:   tokenID,
+		Role:      fields[4],
 	}, true
 }
 
