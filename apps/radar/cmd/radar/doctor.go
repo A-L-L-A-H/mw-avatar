@@ -113,11 +113,18 @@ func runDoctor(args []string) error {
 
 	// 9. Release Security Posture Checks
 	fmt.Println("\n--- Security Posture ---")
-	credKeySet := strings.TrimSpace(os.Getenv("RADAR_CREDENTIAL_KEY")) != "" || strings.TrimSpace(os.Getenv("RADAR_SECRET_KEY")) != ""
-	fmt.Printf("  Credential encryption key env: %s\n", map[bool]string{true: "configured", false: "not set in env (check keystore/config)"}[credKeySet])
+	keySource := "key file: " + st.DataFile() + ".key"
+	if envKey := strings.TrimSpace(os.Getenv(store.EncryptionKeyEnv)); envKey != "" {
+		keySource = "environment (" + store.EncryptionKeyEnv + ")"
+	}
+	fmt.Printf("  Credential encryption key:     %s\n", keySource)
 	fmt.Printf("  Bootstrap completed:           %v\n", setupState.Completed && hasSuperuser)
-	if info, statErr := os.Stat(st.DataFile()); statErr == nil {
+	dbPath := st.DataFile()
+	if info, statErr := os.Stat(dbPath); statErr == nil {
 		fmt.Printf("  DB file mode:                  %s\n", info.Mode().Perm().String())
+	}
+	if info, statErr := os.Stat(dbPath + ".key"); statErr == nil {
+		fmt.Printf("  Key file mode:                 %s\n", info.Mode().Perm().String())
 	}
 
 	return nil

@@ -182,7 +182,7 @@ DROP TABLE IF EXISTS routers;
 DROP TABLE IF EXISTS observations;
 DROP TABLE IF EXISTS devices;
 `,
-			Checksum: "d41d8cd98f00b204e9800998ecf8427e", // placeholder - will be computed
+			Checksum: "f0d54d20333daeb0b0035c5ee3999c6d4f23000fab7737cf435cff6f6cc05b66",
 		},
 		{
 			Version:     2,
@@ -583,6 +583,12 @@ func ApplyMigrations(db *sql.DB) error {
 			var storedChecksum string
 			if err := db.QueryRow("SELECT checksum FROM migration_history WHERE version = ? AND rolled_back_at IS NULL", m.Version).Scan(&storedChecksum); err != nil {
 				return fmt.Errorf("check checksum for version %d: %w", m.Version, err)
+			}
+			if m.Version == 1 && storedChecksum == "d41d8cd98f00b204e9800998ecf8427e" {
+				if _, err := db.Exec("UPDATE migration_history SET checksum = ? WHERE version = 1 AND rolled_back_at IS NULL", m.Checksum); err != nil {
+					return fmt.Errorf("normalize migration 1 checksum: %w", err)
+				}
+				continue
 			}
 			if storedChecksum != m.Checksum {
 				return fmt.Errorf("checksum mismatch for migration %d: stored=%s computed=%s", m.Version, storedChecksum, m.Checksum)

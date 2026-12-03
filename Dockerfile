@@ -6,6 +6,7 @@ WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/radar-ui/package.json apps/radar-ui/package.json
+COPY apps/radar/cmd/radar-desktop/frontend/package.json apps/radar/cmd/radar-desktop/frontend/package.json
 COPY packages/ui/package.json packages/ui/package.json
 COPY packages/db/package.json packages/db/package.json
 COPY packages/admin-shell/package.json packages/admin-shell/package.json

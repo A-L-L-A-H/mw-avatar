@@ -34,7 +34,7 @@ jobs:
         run: bun run --filter @avatar/ui build && bun run --filter @avatar/admin-shell build && bun run --filter @avatar/radar-ui build && bun run --filter @avatar/radar-ui-app build
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.26.0'
       - name: RADAR tests
         run: cd apps/radar && go test -race ./...
       - name: E-ISP tests
