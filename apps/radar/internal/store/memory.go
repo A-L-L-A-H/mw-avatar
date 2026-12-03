@@ -16,36 +16,20 @@ import (
 	"github.com/avatar-workshop/radar/internal/router"
 )
 
-const maxStoredObservations = 2000
-
-// ErrSetupAlreadyCompleted is returned when attempting to run initial superuser setup twice.
-var ErrSetupAlreadyCompleted = errors.New("initial RADAR superuser setup is already completed")
-
 // MemoryStore holds RADAR devices, observations, onboarding state, superuser hash,
-// router profiles, and environment monitoring configuration with local JSON persistence.
+// router profiles, users (RBAC), and environment monitoring configuration with local JSON persistence.
 type MemoryStore struct {
 	mu             sync.RWMutex
 	dataFile       string
 	seededDemo     bool
 	setup          model.SetupState
 	superuser      *model.SuperuserRecord
+	users          map[string]*model.User
 	routers        map[string]model.RouterProfile
 	envMonitoring  model.EnvMonitorConfig
 	devices        map[string]model.Device
 	observations   []model.Observation
 	lastPersistErr error
-}
-
-// DefaultEnvMonitorConfig returns the standard real-signals-only monitoring config.
-func DefaultEnvMonitorConfig(now time.Time) model.EnvMonitorConfig {
-	return model.EnvMonitorConfig{
-		Enabled:                true,
-		AutoEnabledAt:          now.UTC(),
-		IncludeHostInterfaces:  true,
-		IncludeRuntimeMetrics:  true,
-		IncludeCollectorHealth: true,
-		IncludeStorageHealth:   true,
-	}
 }
 
 // New creates a new MemoryStore. If dataFile exists on disk it loads it safely while
@@ -55,6 +39,7 @@ func New(dataFile string, seedDemo bool) (*MemoryStore, error) {
 	s := &MemoryStore{
 		dataFile:      strings.TrimSpace(dataFile),
 		routers:       make(map[string]model.RouterProfile),
+		users:         make(map[string]*model.User),
 		envMonitoring: DefaultEnvMonitorConfig(now),
 		devices:       make(map[string]model.Device),
 		observations:  make([]model.Observation, 0, 128),
@@ -103,6 +88,20 @@ func (s *MemoryStore) LastPersistError() error {
 func (s *MemoryStore) SetupStatus() (state model.SetupState, hasSuperuser bool, superuserName string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	// Check if any user exists (prefer users table over legacy superuser)
+	if len(s.users) > 0 {
+		// Find first superadmin or admin user
+		for _, u := range s.users {
+			if u.Role == model.RoleSuperAdmin || u.Role == model.RoleAdmin {
+				return s.setup, true, u.Username
+			}
+		}
+		// Fallback to first user
+		for _, u := range s.users {
+			return s.setup, true, u.Username
+		}
+	}
+	// Fallback to legacy superuser
 	if s.superuser != nil && s.superuser.PasswordHash != "" {
 		return s.setup, true, s.superuser.Username
 	}
@@ -497,4 +496,137 @@ func (s *MemoryStore) persistLocked() error {
 		return err
 	}
 	return os.Rename(tmp, s.dataFile)
+}
+
+// Close closes the store (no-op for MemoryStore, exists to satisfy Store interface).
+func (s *MemoryStore) Close() error {
+	return nil
+}
+
+// ============================================================
+// RBAC User Management Methods (MemoryStore stubs)
+// ============================================================
+
+func (s *MemoryStore) CreateUser(username, email, password string, role model.Role) (*model.User, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetUserByUsername(username string) (*model.User, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetUserByID(id string) (*model.User, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) ListUsers() ([]*model.User, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) UpdateUser(user *model.User) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) DeleteUser(id string) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) VerifyUserPassword(username, password string) bool {
+	return false
+}
+
+func (s *MemoryStore) LinkUserToNetworkIdentity(userID, networkIdentityID string) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+// ============================================================
+// Router Credential Encryption (MemoryStore stubs)
+// ============================================================
+
+func (s *MemoryStore) GetRouterWithCredentials(routerID string) (*model.RouterProfile, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+// ============================================================
+// Audit Log (MemoryStore stubs)
+// ============================================================
+
+func (s *MemoryStore) WriteAuditLog(entry *model.AuditLogEntry) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetAuditLog(limit, offset int) ([]*model.AuditLogEntry, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+// ============================================================
+// Network Identity & Device Sessions (AV-019) - MemoryStore stubs
+// ============================================================
+
+func (s *MemoryStore) UpsertNetworkIdentity(ni *model.NetworkIdentity) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetNetworkIdentityByMAC(routerID, macAddress string) (*model.NetworkIdentity, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) ListNetworkIdentities(routerID string) ([]*model.NetworkIdentity, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) UpsertDeviceSession(ds *model.DeviceSession) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetActiveDeviceSessions(networkIdentityID string) ([]*model.DeviceSession, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) ListDeviceSessions(routerID, sessionType string, activeOnly bool, limit int) ([]*model.DeviceSession, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) EndDeviceSession(sessionID string, endedAt time.Time) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+// ============================================================
+// Traffic Aggregation (AV-020) - MemoryStore stubs
+// ============================================================
+
+func (s *MemoryStore) UpsertTrafficBucket(tb *model.TrafficBucket) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetTrafficBuckets(routerID, bucketType string, limit int) ([]*model.TrafficBucket, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) UpdateRouterSourceHealth(routerID, health, lastError string, consecutiveFailures int) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) GetRouterSourceHealth(routerID string) (health string, lastError string, consecutiveFailures int, err error) {
+	return "", "", 0, errors.New("not implemented in MemoryStore")
+}
+
+// ============================================================
+// Backup/Restore (AV-022) - MemoryStore stubs
+// ============================================================
+
+func (s *MemoryStore) CreateBackupMetadata(bm *model.BackupMetadata) error {
+	return errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) ListBackupMetadata(limit int) ([]*model.BackupMetadata, error) {
+	return nil, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) ExportFullSnapshot() (model.StateSnapshot, error) {
+	return model.StateSnapshot{}, errors.New("not implemented in MemoryStore")
+}
+
+func (s *MemoryStore) ImportFullSnapshot(snap model.StateSnapshot) error {
+	return errors.New("not implemented in MemoryStore")
 }

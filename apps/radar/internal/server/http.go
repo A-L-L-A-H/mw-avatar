@@ -2,10 +2,17 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"math/rand"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,14 +35,14 @@ const (
 
 // Handler serves RADAR's local HTTP API.
 type Handler struct {
-	store     *store.MemoryStore
+	store     store.Store
 	sessions  *auth.SessionManager
 	startedAt time.Time
 	mux       *http.ServeMux
 }
 
 // NewHandler constructs the HTTP API router backed by the local store.
-func NewHandler(st *store.MemoryStore) *Handler {
+func NewHandler(st store.Store) *Handler {
 	sessions, err := auth.NewSessionManager(os.Getenv("RADAR_SESSION_SECRET"), 12*time.Hour)
 	if err != nil {
 		panic("radar: failed to initialize session manager: " + err.Error())
@@ -67,6 +74,21 @@ func NewHandler(st *store.MemoryStore) *Handler {
 	h.mux.HandleFunc("/api/v1/routers", h.handleRouters)
 	h.mux.HandleFunc("/api/v1/routers/test", h.handleRouterTest)
 	h.mux.HandleFunc("/api/v1/environment", h.handleEnvironment)
+
+	// RBAC User management (admin+)
+	h.mux.HandleFunc("/api/v1/users", h.handleUsers)
+
+	// Router discovery (admin+ for discovery, viewer+ for read)
+	h.mux.HandleFunc("/api/v1/routers/discover", h.handleRouterDiscover)
+
+	// AV-019/AV-020: Network Identity, Device Sessions & Traffic (viewer+)
+	h.mux.HandleFunc("/api/v1/routers/", h.handleRouterSubresource)
+
+	// AV-022: Backup/Restore (admin+ for backup, superadmin for restore)
+	h.mux.HandleFunc("/api/v1/backup", h.handleBackup)
+	h.mux.HandleFunc("/api/v1/restore", h.handleRestore)
+	h.mux.HandleFunc("/api/v1/backups", h.handleListBackups)
+
 	return h
 }
 
@@ -98,6 +120,70 @@ func (h *Handler) requireAdminAuth(w http.ResponseWriter, r *http.Request) (auth
 		return auth.SessionClaims{}, false
 	}
 	return claims, true
+}
+
+// requireRoleAuth enforces Bearer token authentication and checks if the user's role
+// is in the allowed roles list. Returns claims if authorized, false otherwise.
+func (h *Handler) requireRoleAuth(w http.ResponseWriter, r *http.Request, allowedRoles ...model.Role) (auth.SessionClaims, bool) {
+	_, hasSuperuser, _ := h.store.SetupStatus()
+	if !hasSuperuser {
+		// No auth configured yet - allow local access
+		return auth.SessionClaims{Username: "local-unclaimed", Role: string(model.RoleSuperAdmin)}, true
+	}
+	token := extractBearerToken(r)
+	if token == "" {
+		writeError(w, http.StatusUnauthorized, "authentication required: missing Bearer token")
+		return auth.SessionClaims{}, false
+	}
+	claims, ok := h.sessions.Verify(token, time.Now().UTC())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "invalid or expired session token")
+		return auth.SessionClaims{}, false
+	}
+
+	// Check if user's role is in allowed roles
+	userRole := model.Role(claims.Role)
+	allowed := false
+	for _, r := range allowedRoles {
+		if userRole == r {
+			allowed = true
+			break
+		}
+	}
+
+	// Superadmin has access to everything
+	if userRole == model.RoleSuperAdmin {
+		allowed = true
+	}
+
+	if !allowed {
+		writeError(w, http.StatusForbidden, "insufficient permissions: role "+claims.Role+" not authorized")
+		return auth.SessionClaims{}, false
+	}
+
+	return claims, true
+}
+
+// requireAuthForViewerPlus enforces Bearer token and allows admin, analyst, viewer roles
+// (superadmin is implicitly allowed). Member role is excluded from general read access.
+func (h *Handler) requireAuthForViewerPlus(w http.ResponseWriter, r *http.Request) (auth.SessionClaims, bool) {
+	return h.requireRoleAuth(w, r, model.RoleAdmin, model.RoleAnalyst, model.RoleViewer)
+}
+
+// requireAuthForAdminPlus enforces Bearer token and allows admin, superadmin roles
+func (h *Handler) requireAuthForAdminPlus(w http.ResponseWriter, r *http.Request) (auth.SessionClaims, bool) {
+	return h.requireRoleAuth(w, r, model.RoleAdmin)
+}
+
+// requireAuthForMemberAccess allows member role to access their own network identity
+// This is used for scoped "My Usage" endpoints where member can only see their own device data
+func (h *Handler) requireAuthForMemberAccess(w http.ResponseWriter, r *http.Request) (auth.SessionClaims, bool) {
+	return h.requireRoleAuth(w, r, model.RoleMember)
+}
+
+// requireAuthForAllRoles allows all authenticated roles including member
+func (h *Handler) requireAuthForAllRoles(w http.ResponseWriter, r *http.Request) (auth.SessionClaims, bool) {
+	return h.requireRoleAuth(w, r, model.RoleAdmin, model.RoleAnalyst, model.RoleViewer, model.RoleMember)
 }
 
 func extractBearerToken(r *http.Request) string {
@@ -170,7 +256,7 @@ func (h *Handler) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, claims, err := h.sessions.Issue(strings.TrimSpace(req.Username), time.Now().UTC())
+	token, claims, err := h.sessions.Issue(strings.TrimSpace(req.Username), string(model.RoleSuperAdmin), time.Now().UTC())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "superuser created but failed to issue session")
 		return
@@ -210,11 +296,17 @@ func (h *Handler) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !h.store.VerifySuperuser(req.Username, req.Password) {
+	// Verify user credentials from users table (RBAC)
+	user, err := h.store.GetUserByUsername(req.Username)
+	if err != nil || user == nil {
 		writeError(w, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
-	token, claims, err := h.sessions.Issue(strings.TrimSpace(req.Username), time.Now().UTC())
+	if !h.store.VerifyUserPassword(req.Username, req.Password) {
+		writeError(w, http.StatusUnauthorized, "invalid username or password")
+		return
+	}
+	token, claims, err := h.sessions.Issue(strings.TrimSpace(req.Username), string(user.Role), time.Now().UTC())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to issue session token")
 		return
@@ -254,30 +346,45 @@ func (h *Handler) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleRouters(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		if _, ok := h.requireAdminAuth(w, r); !ok {
+		// Viewer+ can list routers
+		if _, ok := h.requireAuthForViewerPlus(w, r); !ok {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"routers": h.store.ListRouters()})
 	case http.MethodPost:
-		if _, ok := h.requireAdminAuth(w, r); !ok {
+		// Admin+ can create/update routers
+		claims, ok := h.requireAuthForAdminPlus(w, r)
+		if !ok {
 			return
 		}
-		var profile model.RouterProfile
-		if err := decodeJSON(w, r, &profile); err != nil {
+		// Embedded fields flatten in encoding/json, so a profile body plus an optional
+		// plaintext "runtimePassword" is accepted without requiring a wrapper object.
+		var req struct {
+			model.RouterProfile
+			RuntimePassword string `json:"runtimePassword"`
+		}
+		if err := decodeJSON(w, r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		profile := req.RouterProfile
+		// Ciphertext is never accepted from clients; the store encrypts runtimePassword.
+		profile.EncryptedPassword = ""
+		profile.RuntimePassword = strings.TrimSpace(req.RuntimePassword)
 		saved, err := h.store.UpsertRouter(profile)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		h.audit(claims, r, "router.upsert", "router", saved.ID, "router profile saved")
 		writeJSON(w, http.StatusOK, map[string]any{
 			"router":  saved,
 			"routers": h.store.ListRouters(),
 		})
 	case http.MethodDelete:
-		if _, ok := h.requireAdminAuth(w, r); !ok {
+		// Admin+ can delete routers
+		claims, ok := h.requireAuthForAdminPlus(w, r)
+		if !ok {
 			return
 		}
 		routerID := strings.TrimSpace(r.URL.Query().Get("id"))
@@ -294,6 +401,7 @@ func (h *Handler) handleRouters(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "router profile not found")
 			return
 		}
+		h.audit(claims, r, "router.delete", "router", routerID, "router profile deleted")
 		writeJSON(w, http.StatusOK, map[string]any{"deleted": routerID, "routers": h.store.ListRouters()})
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -305,7 +413,8 @@ func (h *Handler) handleRouterTest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if _, ok := h.requireAdminAuth(w, r); !ok {
+	// Require admin+ for router test (write operation)
+	if _, ok := h.requireAuthForAdminPlus(w, r); !ok {
 		return
 	}
 	var req struct {
@@ -316,7 +425,23 @@ func (h *Handler) handleRouterTest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	collector, err := router.NewCollector(req.Profile, req.RuntimePassword)
+
+	// If profile ID is provided, load stored profile and use its decrypted password.
+	password := strings.TrimSpace(req.RuntimePassword)
+	if req.Profile.ID != "" && password == "" {
+		storedRouter, err := h.store.GetRouterWithCredentials(req.Profile.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if storedRouter != nil {
+			password = storedRouter.RuntimePassword
+			storedRouter.RuntimePassword = ""
+			req.Profile = *storedRouter
+		}
+	}
+
+	collector, err := router.NewCollector(req.Profile, password)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -326,6 +451,54 @@ func (h *Handler) handleRouterTest(w http.ResponseWriter, r *http.Request) {
 	result := collector.TestConnection(ctx)
 	if req.Profile.ID != "" {
 		_ = h.store.UpdateRouterHealth(req.Profile.ID, result.OK, result.Message, result.CheckedAt)
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *Handler) handleRouterDiscover(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	// Require admin+ for router discovery
+	if _, ok := h.requireAuthForAdminPlus(w, r); !ok {
+		return
+	}
+	var req struct {
+		Profile         model.RouterProfile `json:"profile"`
+		RuntimePassword string              `json:"runtimePassword"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// If profile ID is provided, load stored profile and use its decrypted password.
+	password := strings.TrimSpace(req.RuntimePassword)
+	if req.Profile.ID != "" && password == "" {
+		storedRouter, err := h.store.GetRouterWithCredentials(req.Profile.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if storedRouter != nil {
+			password = storedRouter.RuntimePassword
+			storedRouter.RuntimePassword = ""
+			req.Profile = *storedRouter
+		}
+	}
+
+	collector, err := router.NewCollector(req.Profile, password)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	result, err := collector.DiscoverRouter(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
@@ -373,6 +546,10 @@ func (h *Handler) handleOverview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	// Require at least viewer role for overview
+	if _, ok := h.requireAuthForViewerPlus(w, r); !ok {
+		return
+	}
 	devices, obs := h.store.Snapshot()
 	overview := engine.BuildOverview(devices, obs, time.Now().UTC())
 	writeJSON(w, http.StatusOK, overview)
@@ -381,6 +558,10 @@ func (h *Handler) handleOverview(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleDevices(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	// Require at least viewer role for devices list
+	if _, ok := h.requireAuthForViewerPlus(w, r); !ok {
 		return
 	}
 	devices, obs := h.store.Snapshot()
@@ -393,6 +574,10 @@ func (h *Handler) handleEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	// Require at least viewer role for events
+	if _, ok := h.requireAuthForViewerPlus(w, r); !ok {
+		return
+	}
 	devices, obs := h.store.Snapshot()
 	overview := engine.BuildOverview(devices, obs, time.Now().UTC())
 	writeJSON(w, http.StatusOK, map[string]any{"observations": overview.Observations})
@@ -403,7 +588,8 @@ func (h *Handler) handleDeviceMap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if _, ok := h.requireAdminAuth(w, r); !ok {
+	// Require admin+ for device mapping updates (write operation)
+	if _, ok := h.requireAuthForAdminPlus(w, r); !ok {
 		return
 	}
 	var req struct {
@@ -452,7 +638,8 @@ func (h *Handler) handleIngest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if _, ok := h.requireAdminAuth(w, r); !ok {
+	// Require admin+ for ingest (write operations)
+	if _, ok := h.requireAuthForAdminPlus(w, r); !ok {
 		return
 	}
 	var req struct {
@@ -500,6 +687,10 @@ func (h *Handler) handleClassify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	// Require at least viewer role for classification
+	if _, ok := h.requireAuthForViewerPlus(w, r); !ok {
+		return
+	}
 	var req struct {
 		Domain string `json:"domain"`
 	}
@@ -520,20 +711,273 @@ func (h *Handler) handleReport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	claims, ok := h.requireAuthForAllRoles(w, r)
+	if !ok {
+		return
+	}
 	format := r.URL.Query().Get("format")
 	if format == "" {
 		format = "json"
 	}
+
+	from, to, loc, err := parseReportWindow(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	devices, obs := h.store.Snapshot()
-	overview := engine.BuildOverview(devices, obs, time.Now().UTC())
+	if model.Role(claims.Role) == model.RoleMember {
+		user, err := h.store.GetUserByUsername(claims.Username)
+		if err != nil || user == nil || user.NetworkIdentityID == "" {
+			writeError(w, http.StatusForbidden, "no network identity linked to this member account")
+			return
+		}
+		devices, obs = h.scopeSnapshotToIdentity(devices, obs, user.NetworkIdentityID)
+	}
+	// Apply the requested range after authorization scoping, so a member can narrow their own
+	// report but can never widen it.
+	obs = filterObservationsByRange(obs, from, to)
+
+	overview := engine.BuildOverviewInLocation(devices, obs, time.Now().UTC(), loc)
 	body, contentType, err := engine.FormatReport(overview, format)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", contentType)
+	if ext := reportFileExt(format); ext != "" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="radar-report-%s.%s"`, time.Now().UTC().Format("20060102-1504"), ext))
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(body))
+}
+
+// parseReportWindow reads the optional report bounds. from/to accept RFC3339 (any offset,
+// stored as UTC) or a bare YYYY-MM-DD date interpreted in tz; tz is an IANA timezone name
+// used to label the report's hourly buckets. Absent bounds mean "no limit" rather than zero.
+func parseReportWindow(q url.Values) (from, to time.Time, loc *time.Location, err error) {
+	loc = time.UTC
+	if tz := strings.TrimSpace(q.Get("tz")); tz != "" {
+		loc, err = time.LoadLocation(tz)
+		if err != nil {
+			return time.Time{}, time.Time{}, nil, fmt.Errorf("invalid tz %q: expected an IANA timezone name", tz)
+		}
+	}
+
+	parse := func(name, value string) (time.Time, error) {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return time.Time{}, nil
+		}
+		if t, parseErr := time.Parse(time.RFC3339, value); parseErr == nil {
+			return t.UTC(), nil
+		}
+		if t, parseErr := time.ParseInLocation("2006-01-02", value, loc); parseErr == nil {
+			return t.UTC(), nil
+		}
+		return time.Time{}, fmt.Errorf("invalid %s %q: expected RFC3339 or YYYY-MM-DD", name, value)
+	}
+	if from, err = parse("from", q.Get("from")); err != nil {
+		return time.Time{}, time.Time{}, nil, err
+	}
+	if to, err = parse("to", q.Get("to")); err != nil {
+		return time.Time{}, time.Time{}, nil, err
+	}
+	if !from.IsZero() && !to.IsZero() && to.Before(from) {
+		return time.Time{}, time.Time{}, nil, fmt.Errorf("invalid range: to must not be before from")
+	}
+	return from, to, loc, nil
+}
+
+// filterObservationsByRange keeps observations whose timestamp falls inside [from, to].
+// A zero bound is unbounded. Observations outside the range are excluded rather than
+// zeroed: an empty result means "no traffic recorded in this window", not "zero traffic".
+func filterObservationsByRange(obs []model.Observation, from, to time.Time) []model.Observation {
+	if from.IsZero() && to.IsZero() {
+		return obs
+	}
+	out := make([]model.Observation, 0, len(obs))
+	for _, o := range obs {
+		if !from.IsZero() && o.Timestamp.Before(from) {
+			continue
+		}
+		if !to.IsZero() && o.Timestamp.After(to) {
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// reportFileExt returns the download extension for a report format, or "" for json which
+// stays inline so the dashboard can consume it directly.
+func reportFileExt(format string) string {
+	switch strings.ToLower(strings.TrimSpace(format)) {
+	case "csv":
+		return "csv"
+	case "markdown", "md":
+		return "md"
+	default:
+		return ""
+	}
+}
+
+// scopeSnapshotToIdentity filters devices and observations to a single linked network identity.
+// Network identity records use MAC/IP to map to device records; unknown links yield an empty report.
+func (h *Handler) scopeSnapshotToIdentity(devices []model.Device, obs []model.Observation, identityID string) ([]model.Device, []model.Observation) {
+	var identity *model.NetworkIdentity
+	for _, router := range h.store.ListRouters() {
+		identities, err := h.store.ListNetworkIdentities(router.ID)
+		if err != nil {
+			continue
+		}
+		for _, ni := range identities {
+			if ni.ID == identityID {
+				identity = ni
+				break
+			}
+		}
+		if identity != nil {
+			break
+		}
+	}
+	if identity == nil {
+		return []model.Device{}, []model.Observation{}
+	}
+
+	matched := make(map[string]bool)
+	filter := func(d model.Device) bool {
+		if identity.MACAddress != "" && strings.EqualFold(d.MAC, identity.MACAddress) {
+			return true
+		}
+		if identity.IPAddress != "" && d.IP == identity.IPAddress {
+			return true
+		}
+		return false
+	}
+
+	filteredDevices := make([]model.Device, 0)
+	for _, d := range devices {
+		if filter(d) {
+			filteredDevices = append(filteredDevices, d)
+			matched[d.ID] = true
+		}
+	}
+	filteredObs := make([]model.Observation, 0)
+	for _, o := range obs {
+		// Both operands must be non-empty: an identity without an IP would otherwise match
+		// every observation whose SourceIP is empty, leaking network-wide traffic to a member.
+		ipMatch := identity.IPAddress != "" && o.SourceIP == identity.IPAddress
+		if matched[o.DeviceID] || ipMatch {
+			filteredObs = append(filteredObs, o)
+		}
+	}
+	return filteredDevices, filteredObs
+}
+
+func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		// Admin+ can list all users
+		if _, ok := h.requireAuthForAdminPlus(w, r); !ok {
+			return
+		}
+		users, err := h.store.ListUsers()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		// Don't expose password hashes
+		type safeUser struct {
+			ID                string     `json:"id"`
+			Username          string     `json:"username"`
+			Email             string     `json:"email,omitempty"`
+			Role              model.Role `json:"role"`
+			NetworkIdentityID string     `json:"networkIdentityId,omitempty"`
+			CreatedAt         time.Time  `json:"createdAt"`
+			UpdatedAt         time.Time  `json:"updatedAt"`
+		}
+		safe := make([]safeUser, len(users))
+		for i, u := range users {
+			safe[i] = safeUser{
+				ID:                u.ID,
+				Username:          u.Username,
+				Email:             u.Email,
+				Role:              u.Role,
+				NetworkIdentityID: u.NetworkIdentityID,
+				CreatedAt:         u.CreatedAt,
+				UpdatedAt:         u.UpdatedAt,
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"users": safe})
+	case http.MethodPost:
+		// Admin+ can create users
+		claims, ok := h.requireAuthForAdminPlus(w, r)
+		if !ok {
+			return
+		}
+		var req struct {
+			Username string      `json:"username"`
+			Email    string      `json:"email"`
+			Password string      `json:"password"`
+			Role     model.Role  `json:"role"`
+		}
+		if err := decodeJSON(w, r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		req.Username = strings.TrimSpace(req.Username)
+		req.Email = strings.TrimSpace(req.Email)
+		req.Password = strings.TrimSpace(req.Password)
+		if req.Username == "" || req.Password == "" {
+			writeError(w, http.StatusBadRequest, "username and password are required")
+			return
+		}
+		if req.Role == "" {
+			req.Role = model.RoleViewer
+		}
+		// Validate role
+		validRoles := map[model.Role]bool{
+			model.RoleSuperAdmin: true,
+			model.RoleAdmin:      true,
+			model.RoleAnalyst:    true,
+			model.RoleViewer:     true,
+			model.RoleMember:     true,
+		}
+		if !validRoles[req.Role] {
+			writeError(w, http.StatusBadRequest, "invalid role")
+			return
+		}
+		// Only superadmin can create superadmin or admin
+		if claims.Role != string(model.RoleSuperAdmin) && (req.Role == model.RoleSuperAdmin || req.Role == model.RoleAdmin) {
+			writeError(w, http.StatusForbidden, "only superadmin can create superadmin or admin users")
+			return
+		}
+		user, err := h.store.CreateUser(req.Username, req.Email, req.Password, req.Role)
+		if err != nil {
+			if errors.Is(err, store.ErrSetupAlreadyCompleted) {
+				writeError(w, http.StatusConflict, err.Error())
+				return
+			}
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		h.audit(claims, r, "user.create", "user", user.ID, "role="+string(user.Role))
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"user": map[string]any{
+				"id":                user.ID,
+				"username":          user.Username,
+				"email":             user.Email,
+				"role":              user.Role,
+				"networkIdentityId": user.NetworkIdentityID,
+				"createdAt":         user.CreatedAt,
+				"updatedAt":         user.UpdatedAt,
+			},
+		})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
 }
 
 func dataModeLabel(seeded bool) string {
@@ -553,6 +997,20 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	return nil
 }
 
+// audit records an authenticated state change. Audit failures are deliberately non-fatal:
+// the primary operation has already succeeded, and the caller reports its own errors.
+func (h *Handler) audit(claims auth.SessionClaims, r *http.Request, action, targetType, targetID, details string) {
+	_ = h.store.WriteAuditLog(&model.AuditLogEntry{
+		ActorUsername: claims.Username,
+		Action:        action,
+		TargetType:    targetType,
+		TargetID:      targetID,
+		Details:       details,
+		IPAddress:     r.RemoteAddr,
+		UserAgent:     r.UserAgent(),
+	})
+}
+
 func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -561,4 +1019,319 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
+}
+
+// handleRouterSubresource routes to sub-resources under /api/v1/routers/:id/
+// GET /api/v1/routers/:id/identities - Viewer+ can list network identities
+// GET /api/v1/routers/:id/sessions - Viewer+ can list device sessions
+// GET /api/v1/routers/:id/traffic - Viewer+ can query traffic aggregation
+func (h *Handler) handleRouterSubresource(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	claims, ok := h.requireAuthForAllRoles(w, r)
+	if !ok {
+		return
+	}
+
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1/routers/")
+	parts := strings.Split(path, "/")
+	if len(parts) < 2 {
+		writeError(w, http.StatusBadRequest, "router ID and resource required")
+		return
+	}
+
+	routerID := parts[0]
+	resource := parts[1]
+
+	// Members only see their own linked network identity (My Usage), never router-wide lists.
+	if model.Role(claims.Role) == model.RoleMember {
+		h.handleMemberRouterSubresource(w, r, claims.Username, routerID, resource)
+		return
+	}
+
+	switch resource {
+	case "identities":
+		h.handleRouterIdentities(w, r, routerID)
+	case "sessions":
+		h.handleRouterSessions(w, r, routerID)
+	case "traffic":
+		h.handleRouterTraffic(w, r, routerID)
+	default:
+		writeError(w, http.StatusNotFound, "unknown router resource: "+resource)
+	}
+}
+
+// handleMemberRouterSubresource serves the privacy-scoped "My Usage" view for Member users.
+// The server resolves the member's linked network identity; no router-wide identity list is exposed.
+func (h *Handler) handleMemberRouterSubresource(w http.ResponseWriter, r *http.Request, username, routerID, resource string) {
+	user, err := h.store.GetUserByUsername(username)
+	if err != nil || user == nil || user.NetworkIdentityID == "" {
+		writeError(w, http.StatusForbidden, "no network identity linked to this member account")
+		return
+	}
+
+	switch resource {
+	case "identities":
+		identities, err := h.store.ListNetworkIdentities(routerID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		scoped := make([]*model.NetworkIdentity, 0, 1)
+		for _, ni := range identities {
+			if ni.ID == user.NetworkIdentityID {
+				scoped = append(scoped, ni)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"identities": scoped})
+
+	case "sessions":
+		sessions, err := h.store.GetActiveDeviceSessions(user.NetworkIdentityID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+
+	case "traffic":
+		// Network-level aggregates are not personal device records; they remain visible to members.
+		h.handleRouterTraffic(w, r, routerID)
+
+	default:
+		writeError(w, http.StatusNotFound, "unknown router resource: "+resource)
+	}
+}
+
+// handleRouterIdentities handles network identities for a router
+func (h *Handler) handleRouterIdentities(w http.ResponseWriter, r *http.Request, routerID string) {
+	identities, err := h.store.ListNetworkIdentities(routerID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"identities": identities})
+}
+
+// handleRouterSessions handles device sessions for a router
+func (h *Handler) handleRouterSessions(w http.ResponseWriter, r *http.Request, routerID string) {
+	sessionType := r.URL.Query().Get("type")
+	activeOnly := r.URL.Query().Get("active") == "true"
+	limit := 100
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if parsed, err := strconv.Atoi(l); err == nil && parsed > 0 && parsed <= 1000 {
+			limit = parsed
+		}
+	}
+	sessions, err := h.store.ListDeviceSessions(routerID, sessionType, activeOnly, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+}
+
+// handleRouterTraffic handles traffic bucket queries for a router
+func (h *Handler) handleRouterTraffic(w http.ResponseWriter, r *http.Request, routerID string) {
+	bucketType := r.URL.Query().Get("bucket")
+	if bucketType == "" {
+		bucketType = "hourly"
+	}
+	limit := 100
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if parsed, err := strconv.Atoi(l); err == nil && parsed > 0 && parsed <= 1000 {
+			limit = parsed
+		}
+	}
+
+	buckets, err := h.store.GetTrafficBuckets(routerID, bucketType, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"trafficBuckets": buckets})
+}
+
+// handleBackup creates a full database backup
+// POST /api/v1/backup - Admin+ can create backups
+func (h *Handler) handleBackup(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	// Require admin+ for backup
+	if _, ok := h.requireAuthForAdminPlus(w, r); !ok {
+		return
+	}
+
+	var req struct {
+		Description string `json:"description"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	snap, err := h.store.ExportFullSnapshot()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// Serialize to JSON
+	jsonData, err := json.Marshal(snap)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to serialize snapshot: "+err.Error())
+		return
+	}
+
+	// Calculate SHA256
+	hash := sha256.Sum256(jsonData)
+	sha256Str := hex.EncodeToString(hash[:])
+
+	// Create backup metadata
+	bm := &model.BackupMetadata{
+		ID:               "bk-" + time.Now().UTC().Format("20060102-150405") + "-" + randomString(8),
+		Filename:         "radar-backup-" + time.Now().UTC().Format("20060102-150405") + ".json",
+		SizeBytes:        int64(len(jsonData)),
+		SHA256:           sha256Str,
+		DeviceCount:      len(snap.Devices),
+		ObservationCount: len(snap.Observations),
+		RouterCount:      len(snap.Routers),
+		UserCount:        len(snap.Users),
+		CreatedAt:        time.Now().UTC(),
+		Description:      req.Description,
+	}
+
+	if err := h.store.CreateBackupMetadata(bm); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// Return the backup file
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", "attachment; filename=\""+bm.Filename+"\"")
+	w.Header().Set("X-Backup-SHA256", sha256Str)
+	w.Header().Set("X-Backup-ID", bm.ID)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(jsonData)
+}
+
+// handleRestore restores a full database from backup
+// POST /api/v1/restore - Superadmin only
+func (h *Handler) handleRestore(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	// Require superadmin for restore
+	claims, ok := h.requireRoleAuth(w, r, model.RoleSuperAdmin)
+	if !ok {
+		return
+	}
+
+	// Read the backup file from multipart form
+	r.Body = http.MaxBytesReader(w, r.Body, 100<<20) // 100MB max
+	err := r.ParseMultipartForm(100 << 20)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "failed to parse multipart form: "+err.Error())
+		return
+	}
+
+	file, _, err := r.FormFile("backup")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "backup file is required (form field 'backup')")
+		return
+	}
+	defer file.Close()
+
+	jsonData, err := io.ReadAll(file)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to read backup file: "+err.Error())
+		return
+	}
+
+	// Verify SHA256 if provided
+	expectedSHA := r.FormValue("sha256")
+	if expectedSHA != "" {
+		hash := sha256.Sum256(jsonData)
+		actualSHA := hex.EncodeToString(hash[:])
+		if !strings.EqualFold(actualSHA, expectedSHA) {
+			writeError(w, http.StatusBadRequest, "SHA256 mismatch: expected "+expectedSHA+", got "+actualSHA)
+			return
+		}
+	}
+
+	// Deserialize snapshot
+	var snap model.StateSnapshot
+	if err := json.Unmarshal(jsonData, &snap); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid backup format: "+err.Error())
+		return
+	}
+
+	// Import the snapshot
+	if err := h.store.ImportFullSnapshot(snap); err != nil {
+		writeError(w, http.StatusInternalServerError, "restore failed: "+err.Error())
+		return
+	}
+
+	// Audit log
+	_ = h.store.WriteAuditLog(&model.AuditLogEntry{
+		ID:            "audit-" + time.Now().UTC().Format("20060102-150405") + "-" + randomString(8),
+		Timestamp:     time.Now().UTC(),
+		ActorUsername: claims.Username,
+		Action:        "restore_backup",
+		TargetType:    "database",
+		Details:       fmt.Sprintf("Restored backup with %d devices, %d observations, %d routers, %d users", len(snap.Devices), len(snap.Observations), len(snap.Routers), len(snap.Users)),
+	})
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":       "restored",
+		"devices":      len(snap.Devices),
+		"observations": len(snap.Observations),
+		"routers":      len(snap.Routers),
+		"users":        len(snap.Users),
+	})
+}
+
+// handleListBackups lists available backup metadata
+// GET /api/v1/backups - Admin+ can list backups
+func (h *Handler) handleListBackups(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	// Require admin+ for listing backups
+	if _, ok := h.requireAuthForAdminPlus(w, r); !ok {
+		return
+	}
+
+	limit := 50
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if parsed, err := strconv.Atoi(l); err == nil && parsed > 0 && parsed <= 500 {
+			limit = parsed
+		}
+	}
+
+	backups, err := h.store.ListBackupMetadata(limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"backups": backups})
+}
+
+// randomString generates a random string for IDs
+func randomString(n int) string {
+	const letters = "abcdefghijklmnopqrstuvwxyz0123456789"
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = letters[rand.Intn(len(letters))]
+	}
+	return string(b)
 }

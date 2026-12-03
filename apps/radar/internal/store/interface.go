@@ -1,0 +1,74 @@
+package store
+
+import (
+	"time"
+
+	"github.com/avatar-workshop/radar/internal/model"
+)
+
+// Store defines the common interface for all store implementations.
+type Store interface {
+	DataFile() string
+	IsSeededDemo() bool
+	LastPersistError() error
+
+	// Setup & superuser (legacy, for backward compatibility)
+	SetupStatus() (state model.SetupState, hasSuperuser bool, superuserName string)
+	CompleteSetup(username, email, password string, initialRouter *model.RouterProfile) error
+	ResetSuperuserPassword(username, newPassword string) error
+	VerifySuperuser(username, password string) bool
+
+	// RBAC User management
+	CreateUser(username, email, password string, role model.Role) (*model.User, error)
+	GetUserByUsername(username string) (*model.User, error)
+	GetUserByID(id string) (*model.User, error)
+	ListUsers() ([]*model.User, error)
+	UpdateUser(user *model.User) error
+	DeleteUser(id string) error
+	VerifyUserPassword(username, password string) bool
+	LinkUserToNetworkIdentity(userID, networkIdentityID string) error
+
+	// Router management
+	ListRouters() []model.RouterProfile
+	UpsertRouter(profile model.RouterProfile) (model.RouterProfile, error)
+	UpdateRouterHealth(routerID string, ok bool, note string, checkedAt time.Time) error
+	DeleteRouter(routerID string) (bool, error)
+	GetRouterWithCredentials(routerID string) (*model.RouterProfile, error)
+
+	// Environment monitoring
+	EnvMonitorConfig() model.EnvMonitorConfig
+	SaveEnvMonitorConfig(cfg model.EnvMonitorConfig) error
+
+	// Analytics data
+	Snapshot() ([]model.Device, []model.Observation)
+	UpsertDevices(incoming []model.Device) int
+	AddObservations(incoming []model.Observation) int
+	UpdateDeviceMapping(id, label, owner, group string) (model.Device, bool)
+
+	// Audit log
+	WriteAuditLog(entry *model.AuditLogEntry) error
+	GetAuditLog(limit, offset int) ([]*model.AuditLogEntry, error)
+
+	// Network Identity & Device Sessions (AV-019)
+	UpsertNetworkIdentity(ni *model.NetworkIdentity) error
+	GetNetworkIdentityByMAC(routerID, macAddress string) (*model.NetworkIdentity, error)
+	ListNetworkIdentities(routerID string) ([]*model.NetworkIdentity, error)
+	UpsertDeviceSession(ds *model.DeviceSession) error
+	GetActiveDeviceSessions(networkIdentityID string) ([]*model.DeviceSession, error)
+	ListDeviceSessions(routerID, sessionType string, activeOnly bool, limit int) ([]*model.DeviceSession, error)
+	EndDeviceSession(sessionID string, endedAt time.Time) error
+
+	// Traffic Aggregation (AV-020)
+	UpsertTrafficBucket(tb *model.TrafficBucket) error
+	GetTrafficBuckets(routerID, bucketType string, limit int) ([]*model.TrafficBucket, error)
+	UpdateRouterSourceHealth(routerID, health, lastError string, consecutiveFailures int) error
+	GetRouterSourceHealth(routerID string) (health string, lastError string, consecutiveFailures int, err error)
+
+	// Backup/Restore (AV-022)
+	CreateBackupMetadata(bm *model.BackupMetadata) error
+	ListBackupMetadata(limit int) ([]*model.BackupMetadata, error)
+	ExportFullSnapshot() (model.StateSnapshot, error)
+	ImportFullSnapshot(snap model.StateSnapshot) error
+
+	Close() error
+}

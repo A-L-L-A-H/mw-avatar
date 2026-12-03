@@ -1,0 +1,531 @@
+package sqlite
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// Open opens a SQLite database with WAL mode and busy timeout.
+func Open(path string) (*sql.DB, error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return nil, fmt.Errorf("mkdir %s: %w", dir, err)
+	}
+
+	db, err := sql.Open("sqlite", path+"?_busy_timeout=5000&_journal_mode=WAL")
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite: %w", err)
+	}
+
+	// Verify WAL mode
+	var journalMode string
+	if err := db.QueryRow("PRAGMA journal_mode").Scan(&journalMode); err != nil {
+		return nil, fmt.Errorf("pragma journal_mode: %w", err)
+	}
+	if journalMode != "wal" {
+		return nil, fmt.Errorf("expected WAL journal mode, got %s", journalMode)
+	}
+
+	// Set busy timeout
+	if _, err := db.Exec("PRAGMA busy_timeout = 5000"); err != nil {
+		return nil, fmt.Errorf("pragma busy_timeout: %w", err)
+	}
+
+	// Enable foreign keys
+	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
+		return nil, fmt.Errorf("pragma foreign_keys: %w", err)
+	}
+
+	return db, nil
+}
+
+// Migration represents a single schema migration.
+type Migration struct {
+	Version     int
+	Description string
+	Up          string
+	Down        string
+	Checksum    string
+}
+
+// AllMigrations returns all migrations in order.
+func AllMigrations() []Migration {
+	return []Migration{
+		{
+			Version:     1,
+			Description: "Initial schema: devices, observations, routers, superusers, sessions, migration_history",
+			Up: `
+CREATE TABLE IF NOT EXISTS devices (
+    id TEXT PRIMARY KEY,
+    ip TEXT NOT NULL,
+    mac TEXT NOT NULL,
+    hostname TEXT,
+    label TEXT,
+    owner TEXT,
+    group_name TEXT,
+    interface_name TEXT,
+    rx_bytes INTEGER DEFAULT 0,
+    tx_bytes INTEGER DEFAULT 0,
+    query_count INTEGER DEFAULT 0,
+    top_category TEXT,
+    last_seen DATETIME NOT NULL,
+    router_source TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_devices_ip ON devices(ip);
+CREATE INDEX IF NOT EXISTS idx_devices_last_seen ON devices(last_seen);
+
+CREATE TABLE IF NOT EXISTS observations (
+    id TEXT PRIMARY KEY,
+    timestamp DATETIME NOT NULL,
+    source_ip TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    device_label TEXT,
+    domain TEXT,
+    category TEXT,
+    matched_rule TEXT,
+    protocol TEXT,
+    port INTEGER,
+    rx_bytes INTEGER DEFAULT 0,
+    tx_bytes INTEGER DEFAULT 0,
+    signal_type TEXT NOT NULL,
+    router TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_observations_timestamp ON observations(timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_observations_device_id ON observations(device_id);
+CREATE INDEX IF NOT EXISTS idx_observations_source_ip ON observations(source_ip);
+CREATE INDEX IF NOT EXISTS idx_observations_signal_type ON observations(signal_type);
+
+CREATE TABLE IF NOT EXISTS routers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    vendor TEXT NOT NULL,
+    host TEXT NOT NULL,
+    protocol TEXT NOT NULL,
+    port INTEGER NOT NULL,
+    username TEXT,
+    password_env_var TEXT,
+    poll_interval_sec INTEGER NOT NULL DEFAULT 60,
+    location TEXT,
+    enabled BOOLEAN NOT NULL DEFAULT 1,
+    last_checked_at DATETIME,
+    last_check_ok BOOLEAN,
+    last_check_note TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS superusers (
+    username TEXT PRIMARY KEY,
+    email TEXT,
+    password_hash TEXT NOT NULL,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_id TEXT PRIMARY KEY,
+    username TEXT NOT NULL,
+    issued_at DATETIME NOT NULL,
+    expires_at DATETIME NOT NULL,
+    revoked_at DATETIME,
+    FOREIGN KEY (username) REFERENCES superusers(username)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_username ON sessions(username);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS env_monitoring (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled BOOLEAN NOT NULL DEFAULT 1,
+    auto_enabled_at DATETIME,
+    include_host_interfaces BOOLEAN NOT NULL DEFAULT 1,
+    include_runtime_metrics BOOLEAN NOT NULL DEFAULT 1,
+    include_collector_health BOOLEAN NOT NULL DEFAULT 1,
+    include_storage_health BOOLEAN NOT NULL DEFAULT 1,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS migration_history (
+    version INTEGER PRIMARY KEY,
+    description TEXT NOT NULL,
+    checksum TEXT NOT NULL,
+    applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    rolled_back_at DATETIME
+);
+
+CREATE TABLE IF NOT EXISTS setup_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    completed BOOLEAN NOT NULL DEFAULT 0,
+    completed_at DATETIME,
+    legacy_detected BOOLEAN NOT NULL DEFAULT 0,
+    env_monitoring_auto_enabled BOOLEAN NOT NULL DEFAULT 1,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+`,
+			Down: `
+DROP TABLE IF EXISTS setup_state;
+DROP TABLE IF EXISTS env_monitoring;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS superusers;
+DROP TABLE IF EXISTS routers;
+DROP TABLE IF EXISTS observations;
+DROP TABLE IF EXISTS devices;
+`,
+			Checksum: "d41d8cd98f00b204e9800998ecf8427e", // placeholder - will be computed
+		},
+		{
+			Version:     2,
+			Description: "RBAC users table, audit log, router credential encryption",
+			Up: `
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE,
+    email TEXT,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'viewer',
+    network_identity_id TEXT,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id TEXT PRIMARY KEY,
+    timestamp DATETIME NOT NULL,
+    actor_username TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT,
+    details TEXT,
+    ip_address TEXT,
+    user_agent TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_log_timestamp ON audit_log(timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_log_actor ON audit_log(actor_username);
+
+-- Add encrypted_password column to routers for storing encrypted credentials
+ALTER TABLE routers ADD COLUMN encrypted_password TEXT;
+`,
+			Down: `
+DROP TABLE IF EXISTS audit_log;
+DROP TABLE IF EXISTS users;
+-- SQLite doesn't support DROP COLUMN easily, so we leave encrypted_password
+`,
+			Checksum: "v2-rbac-audit-encryption",
+		},
+		{
+			Version:     3,
+			Description: "Network identities and device sessions for HotSpot/PPP tracking",
+			Up: `
+	CREATE TABLE IF NOT EXISTS network_identities (
+	    id TEXT PRIMARY KEY,
+	    mac_address TEXT NOT NULL,
+	    ip_address TEXT,
+	    hostname TEXT,
+	    username TEXT,
+	    source_type TEXT NOT NULL, -- 'dhcp', 'hotspot', 'ppp', 'manual'
+	    router_id TEXT NOT NULL,
+	    first_seen DATETIME NOT NULL,
+	    last_seen DATETIME NOT NULL,
+	    is_active BOOLEAN NOT NULL DEFAULT 1,
+	    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_network_identities_mac ON network_identities(mac_address);
+	CREATE INDEX IF NOT EXISTS idx_network_identities_ip ON network_identities(ip_address);
+	CREATE INDEX IF NOT EXISTS idx_network_identities_router ON network_identities(router_id);
+	CREATE INDEX IF NOT EXISTS idx_network_identities_active ON network_identities(is_active);
+
+	CREATE TABLE IF NOT EXISTS device_sessions (
+	    id TEXT PRIMARY KEY,
+	    network_identity_id TEXT NOT NULL,
+	    session_type TEXT NOT NULL, -- 'hotspot', 'pppoe', 'pptp', 'l2tp', 'sstp', 'ovpn'
+	    session_id TEXT, -- router's internal session ID
+	    username TEXT,
+	    caller_id TEXT,
+	    ip_address TEXT,
+	    encoding TEXT,
+	    rx_bytes INTEGER DEFAULT 0,
+	    tx_bytes INTEGER DEFAULT 0,
+	    rx_packets INTEGER DEFAULT 0,
+	    tx_packets INTEGER DEFAULT 0,
+	    uptime_seconds INTEGER,
+	    idle_time_seconds INTEGER,
+	    started_at DATETIME NOT NULL,
+	    ended_at DATETIME,
+	    is_active BOOLEAN NOT NULL DEFAULT 1,
+	    discovered_at DATETIME NOT NULL,
+	    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	    FOREIGN KEY (network_identity_id) REFERENCES network_identities(id)
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_device_sessions_identity ON device_sessions(network_identity_id);
+	CREATE INDEX IF NOT EXISTS idx_device_sessions_type ON device_sessions(session_type);
+	CREATE INDEX IF NOT EXISTS idx_device_sessions_active ON device_sessions(is_active);
+	CREATE INDEX IF NOT EXISTS idx_device_sessions_started ON device_sessions(started_at DESC);
+
+	-- Add source_health and last_poll_error to routers for AV-020
+	ALTER TABLE routers ADD COLUMN source_health TEXT NOT NULL DEFAULT 'unknown'; -- 'healthy', 'degraded', 'unhealthy', 'unknown'
+	ALTER TABLE routers ADD COLUMN last_poll_error TEXT;
+	ALTER TABLE routers ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0;
+	`,
+			Down: `
+	DROP TABLE IF EXISTS device_sessions;
+	DROP TABLE IF EXISTS network_identities;
+	-- SQLite doesn't support DROP COLUMN easily, so we leave source_health, last_poll_error, consecutive_failures
+	`,
+			Checksum: "v3-network-identities-sessions",
+		},
+		{
+			Version:     4,
+			Description: "Traffic aggregation buckets for hourly/daily analytics",
+			Up: `
+	CREATE TABLE IF NOT EXISTS traffic_buckets (
+	    id TEXT PRIMARY KEY,
+	    router_id TEXT NOT NULL,
+	    bucket_type TEXT NOT NULL, -- 'hourly', 'daily'
+	    bucket_start DATETIME NOT NULL,
+	    bucket_end DATETIME NOT NULL,
+	    rx_bytes INTEGER NOT NULL DEFAULT 0,
+	    tx_bytes INTEGER NOT NULL DEFAULT 0,
+	    total_bytes INTEGER NOT NULL DEFAULT 0,
+	    packet_count INTEGER NOT NULL DEFAULT 0,
+	    unique_devices INTEGER NOT NULL DEFAULT 0,
+	    unique_sessions INTEGER NOT NULL DEFAULT 0,
+	    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_traffic_buckets_router ON traffic_buckets(router_id);
+	CREATE INDEX IF NOT EXISTS idx_traffic_buckets_type_start ON traffic_buckets(bucket_type, bucket_start DESC);
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_traffic_buckets_unique ON traffic_buckets(router_id, bucket_type, bucket_start);
+
+	-- Add backup metadata table for AV-022
+	CREATE TABLE IF NOT EXISTS backup_metadata (
+	    id TEXT PRIMARY KEY,
+	    filename TEXT NOT NULL,
+	    size_bytes INTEGER NOT NULL,
+	    sha256 TEXT NOT NULL,
+	    device_count INTEGER NOT NULL,
+	    observation_count INTEGER NOT NULL,
+	    router_count INTEGER NOT NULL,
+	    user_count INTEGER NOT NULL,
+	    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	    description TEXT
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_backup_metadata_created ON backup_metadata(created_at DESC);
+	`,
+			Down: `
+	DROP TABLE IF EXISTS backup_metadata;
+	DROP TABLE IF EXISTS traffic_buckets;
+	`,
+			Checksum: "v4-traffic-buckets-backup-metadata",
+		},
+	}
+}
+
+// ApplyMigrations applies all pending migrations.
+func ApplyMigrations(db *sql.DB) error {
+	// Ensure migration_history table exists
+	if _, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS migration_history (
+			version INTEGER PRIMARY KEY,
+			description TEXT NOT NULL,
+			checksum TEXT NOT NULL,
+			applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			rolled_back_at DATETIME
+		);
+	`); err != nil {
+		return fmt.Errorf("create migration_history: %w", err)
+	}
+
+	migrations := AllMigrations()
+	for _, m := range migrations {
+		// Check if already applied and not rolled back
+		var appliedVersion int
+		err := db.QueryRow("SELECT version FROM migration_history WHERE version = ? AND rolled_back_at IS NULL", m.Version).Scan(&appliedVersion)
+		if err == nil {
+			// Already applied, verify checksum
+			var storedChecksum string
+			if err := db.QueryRow("SELECT checksum FROM migration_history WHERE version = ? AND rolled_back_at IS NULL", m.Version).Scan(&storedChecksum); err != nil {
+				return fmt.Errorf("check checksum for version %d: %w", m.Version, err)
+			}
+			if storedChecksum != m.Checksum {
+				return fmt.Errorf("checksum mismatch for migration %d: stored=%s computed=%s", m.Version, storedChecksum, m.Checksum)
+			}
+			continue
+		}
+		if err != sql.ErrNoRows {
+			return fmt.Errorf("check migration %d: %w", m.Version, err)
+		}
+
+		// Check if previously rolled back
+		var rolledBackAt sql.NullTime
+		err = db.QueryRow("SELECT rolled_back_at FROM migration_history WHERE version = ?", m.Version).Scan(&rolledBackAt)
+		if err == nil && rolledBackAt.Valid {
+			// Previously rolled back, re-apply by updating the existing row
+			tx, err := db.Begin()
+			if err != nil {
+				return fmt.Errorf("begin tx for re-apply migration %d: %w", m.Version, err)
+			}
+
+			if _, err := tx.Exec(m.Up); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("re-apply migration %d (%s): %w", m.Version, m.Description, err)
+			}
+
+			if _, err := tx.Exec("UPDATE migration_history SET rolled_back_at = NULL, applied_at = ?, checksum = ? WHERE version = ?",
+				time.Now().UTC(), m.Checksum, m.Version); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("record re-apply migration %d: %w", m.Version, err)
+			}
+
+			if err := tx.Commit(); err != nil {
+				return fmt.Errorf("commit re-apply migration %d: %w", m.Version, err)
+			}
+			continue
+		}
+		if err != nil && err != sql.ErrNoRows {
+			return fmt.Errorf("check rolled-back migration %d: %w", m.Version, err)
+		}
+
+		// Apply migration (first time)
+		tx, err := db.Begin()
+		if err != nil {
+			return fmt.Errorf("begin tx for migration %d: %w", m.Version, err)
+		}
+
+		if _, err := tx.Exec(m.Up); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("apply migration %d (%s): %w", m.Version, m.Description, err)
+		}
+
+		if _, err := tx.Exec("INSERT INTO migration_history (version, description, checksum, applied_at) VALUES (?, ?, ?, ?)",
+			m.Version, m.Description, m.Checksum, time.Now().UTC()); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("record migration %d: %w", m.Version, err)
+		}
+
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit migration %d: %w", m.Version, err)
+		}
+	}
+
+	return nil
+}
+
+// GetAppliedVersion returns the highest applied migration version.
+func GetAppliedVersion(db *sql.DB) (int, error) {
+	var version int
+	err := db.QueryRow("SELECT COALESCE(MAX(version), 0) FROM migration_history WHERE rolled_back_at IS NULL").Scan(&version)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return version, err
+}
+
+// RollbackMigration rolls back a specific migration version.
+func RollbackMigration(db *sql.DB, version int) error {
+	migrations := AllMigrations()
+	var migration Migration
+	found := false
+	for _, m := range migrations {
+		if m.Version == version {
+			migration = m
+			found = true
+			break
+		}
+	}
+	if !found {
+		return fmt.Errorf("migration version %d not found", version)
+	}
+
+	// Check if applied and not already rolled back
+	var rolledBackAt sql.NullTime
+	err := db.QueryRow("SELECT rolled_back_at FROM migration_history WHERE version = ?", version).Scan(&rolledBackAt)
+	if err == sql.ErrNoRows {
+		return fmt.Errorf("migration %d not applied", version)
+	}
+	if err != nil {
+		return fmt.Errorf("check migration %d: %w", version, err)
+	}
+	if rolledBackAt.Valid {
+		return fmt.Errorf("migration %d already rolled back", version)
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin tx for rollback %d: %w", version, err)
+	}
+
+	if _, err := tx.Exec(migration.Down); err != nil {
+		tx.Rollback()
+		return fmt.Errorf("rollback migration %d: %w", version, err)
+	}
+
+	if _, err := tx.Exec("UPDATE migration_history SET rolled_back_at = ? WHERE version = ?", time.Now().UTC(), version); err != nil {
+		tx.Rollback()
+		return fmt.Errorf("record rollback %d: %w", version, err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit rollback %d: %w", version, err)
+	}
+
+	return nil
+}
+
+// MigrationReceipt represents a migration receipt.
+type MigrationReceipt struct {
+	Timestamp   time.Time `json:"timestamp"`
+	FromVersion int       `json:"fromVersion"`
+	ToVersion   int       `json:"toVersion"`
+	Checksum    string    `json:"checksum"`
+	DBPath      string    `json:"dbPath"`
+}
+
+// WriteReceipt writes a migration receipt to file.
+func WriteReceipt(path string, receipt MigrationReceipt) error {
+	data, err := json.MarshalIndent(receipt, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal receipt: %w", err)
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+// EnsureSingleSuperAdminIndex installs a partial unique index guaranteeing that at most one
+// superadmin row can exist. This is the SQL-layer backstop behind the bootstrap check in
+// CreateUser: two processes (or two store instances) racing to create the first administrator
+// cannot both succeed, because the database itself rejects the second insert.
+//
+// It is intentionally tolerant. A legacy database that already contains multiple superadmin
+// rows must still open, so in that case the index is skipped and a human-readable reason is
+// returned instead of failing startup.
+func EnsureSingleSuperAdminIndex(db *sql.DB) (string, error) {
+	var superAdmins int
+	if err := db.QueryRow("SELECT COUNT(*) FROM users WHERE role = 'superadmin'").Scan(&superAdmins); err != nil {
+		return "", fmt.Errorf("count superadmins: %w", err)
+	}
+	if superAdmins > 1 {
+		return fmt.Sprintf("skipped: %d superadmin rows already exist; resolve duplicates before the single-superadmin index can be installed", superAdmins), nil
+	}
+	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_superadmin ON users(role) WHERE role = 'superadmin'`); err != nil {
+		return "", fmt.Errorf("create single-superadmin index: %w", err)
+	}
+	return "installed", nil
+}
