@@ -39,6 +39,8 @@ func main() {
 
 	var err error
 	switch os.Args[1] {
+	case "doctor":
+		err = runDoctor(os.Args[2:])
 	case "serve":
 		err = runServe(os.Args[2:])
 	case "setup":
@@ -889,5 +891,6 @@ Usage:
   radar report         [--data ./data/radar.db] [--format markdown|json|csv]
   radar backup         --data ./data/radar.db [--output backup.json] [--description "..."]
   radar restore        --data ./data/radar.db --input backup.json
+  radar doctor         --data ./data/radar.db
   radar version`)
 }

@@ -1,0 +1,52 @@
+[Unit]
+Description=RADAR network observatory daemon (AVATAR Independent Systems Workshop)
+Documentation=https://github.com/A-L-L-A-H/mw-avatar
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=radar
+Group=radar
+# The binary is installed read-only by root; the service account owns only its data directory.
+ExecStart=/usr/local/bin/radar serve --addr ${RADAR_LISTEN_ADDR} --data ${RADAR_DATA_FILE} --seed=false
+EnvironmentFile=/etc/radar/radar.env
+# A failed poll must never exhaust the process; restart with backoff instead.
+Restart=on-failure
+RestartSec=5s
+# Bound how fast a crash-loop can restart so a broken config cannot spin the host.
+StartLimitBurst=5
+StartLimitIntervalSec=120
+
+# --- Hardening -------------------------------------------------------------
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# Only the data directory is writable. The database, its key file and backups live here.
+ReadWritePaths=${RADAR_DATA_DIR}
+# Listeners are outbound management connections plus optional UDP receivers, not raw sockets.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+# --- Logging ---------------------------------------------------------------
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
