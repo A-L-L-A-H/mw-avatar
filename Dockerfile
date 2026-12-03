@@ -28,7 +28,7 @@ RUN bun run --filter @avatar/ui build && \
 FROM oven/bun:1-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
-RUN addgroup -S avatar && adduser -S avatar -G avatar
+RUN groupadd -r avatar && useradd -r -g avatar avatar
 COPY --from=builder /app/apps/web/.next/standalone ./standalone
 COPY --from=builder /app/apps/web/.next/static ./standalone/apps/web/.next/static
 COPY --from=builder /app/apps/web/public ./standalone/apps/web/public
