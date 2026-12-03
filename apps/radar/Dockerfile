@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Multi-stage build for RADAR daemon (Go 1.26)
 
-FROM golang:1.26-alpine AS builder
+FROM golang:1.26.11-alpine AS builder
 WORKDIR /src
 
 RUN apk add --no-cache gcc musl-dev
