@@ -72,7 +72,7 @@ Done: unauthorized actions fail at API layer; Member cannot access another ident
 ### AV-015 — Audit log and secret storage
 Encrypt router secrets using authenticated encryption; audit privilege and credential changes; redact logs.  
 Done: secrets not stored plaintext; encryption key is stored/protected separately from DB backup.  
-Status: implemented. Router passwords are encrypted with AES-GCM under a per-installation key (`radar.db.key`, 0600, or `RADAR_ENCRYPTION_KEY`); legacy rows written with the retired hard-coded key are re-encrypted on open. Router create/delete and user create are audited, list/snapshot/backup responses never carry credential ciphertext, and clients cannot submit ciphertext. Tests: `internal/store/sqlite_credentials_test.go`, `internal/server/credentials_test.go`.
+Status: implemented. Router passwords are encrypted with AES-GCM under a per-installation key (`radar.db.key`, 0600, or `RADAR_ENCRYPTION_KEY`); legacy rows written with the retired hard-coded key are re-encrypted on open. Router create/delete and user create are audited, list/snapshot/backup responses never carry credential ciphertext, and clients cannot submit ciphertext. Tests: `internal/store/sqlite_credentials_test.go`, `internal/server/credentials_test.go`. Pilot: backup/restore round-trip against CHR lab DB verified — backup omits ciphertext, restore with SHA256 validation succeeds.
 
 ## MikroTik and collection
 
@@ -84,7 +84,8 @@ Status: implemented for the REST transport. `POST /api/v1/routers/test` returns 
 ### AV-017 — RouterOS capability discovery
 Detect version and supported commands; isolate API and REST adapters.  
 Done: unsupported commands are not shown as available; verified lab matrix documented.  
-Status: capability detection and the endpoint/version matrix are implemented and unit-tested ([ROUTEROS-LAB-MATRIX](../docs/implementation/ROUTEROS-LAB-MATRIX.md)). Hardware lab run is **not performed**; AV-017 stays open until at least one RouterOS v7 device completes the procedure in that document (D-022).
+Status: capability detection and the endpoint/version matrix are implemented and unit-tested ([ROUTEROS-LAB-MATRIX](../docs/implementation/ROUTEROS-LAB-MATRIX.md)). **Virtual lab run (CHR 7.16.2 on QEMU TCG) PERFORMED 2026-12-03**: TestConnection, DiscoverRouter, Collect, CollectIdentities against live CHR. Probes: identity/version/board/architecture (numeric fields returned as JSON strings — fixed via `asInt64`), interfaces (MTU, counters), resources (CPU/memory/uptime), hotspot/PPP/DNS/DHCP menus. Capability flags verified against actual menu reachability (`SupportsHotspot=true`, `SupportsPPP=true`, `SupportsDNS=true`, `SupportsDHCP=true`, `SupportsTrafficFlow=true`). No DHCP server configured; one static lease seeded and observed. DNS cache returns query signals with zero bytes. Report endpoint with tz=Asia/Jakarta returns 200 + CSV attachment; invalid tz → 400; inverted range → 400. Backup/restore round-trip with SHA256 validation succeeds.  
+Physical hardware lab run: **NOT PERFORMED**. Results distinguish virtual from physical.
 
 ### AV-018 — Router inventory and interface discovery
 Collect identity, version, resource state and interface information where supported.  

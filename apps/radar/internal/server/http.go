@@ -15,6 +15,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	// Embed the IANA timezone database so report tz names resolve on Windows, where the
+	// Go runtime has no system zoneinfo. Without this, tz=Asia/Jakarta fails on the
+	// desktop build.
+	_ "time/tzdata"
 
 	"github.com/avatar-workshop/radar/internal/auth"
 	"github.com/avatar-workshop/radar/internal/classifier"

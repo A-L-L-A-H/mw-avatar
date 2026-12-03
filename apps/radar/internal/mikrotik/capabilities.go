@@ -41,25 +41,25 @@ func (c *Client) DiscoverIdentity(ctx context.Context) (*model.RouterOSIdentity,
 	if v, ok := raw["factory-firmware"].(string); ok {
 		identity.FactoryFirmware = v
 	}
-	if v, ok := raw["free-memory"].(float64); ok {
-		identity.FreeMemory = int64(v)
+	if v, ok := asInt64(raw["free-memory"]); ok {
+		identity.FreeMemory = v
 	}
-	if v, ok := raw["total-memory"].(float64); ok {
-		identity.TotalMemory = int64(v)
+	if v, ok := asInt64(raw["total-memory"]); ok {
+		identity.TotalMemory = v
 	}
-	if v, ok := raw["free-hdd-space"].(float64); ok {
-		identity.FreeHDDSpace = int64(v)
+	if v, ok := asInt64(raw["free-hdd-space"]); ok {
+		identity.FreeHDDSpace = v
 	}
-	if v, ok := raw["total-hdd-space"].(float64); ok {
-		identity.TotalHDDSpace = int64(v)
+	if v, ok := asInt64(raw["total-hdd-space"]); ok {
+		identity.TotalHDDSpace = v
 	}
-	if v, ok := raw["cpu-count"].(float64); ok {
+	if v, ok := asInt64(raw["cpu-count"]); ok {
 		identity.CPUCount = int(v)
 	}
-	if v, ok := raw["cpu-frequency"].(float64); ok {
+	if v, ok := asInt64(raw["cpu-frequency"]); ok {
 		identity.CPUFrequency = int(v)
 	}
-	if v, ok := raw["cpu-load"].(float64); ok {
+	if v, ok := asInt64(raw["cpu-load"]); ok {
 		identity.CPULoad = int(v)
 	}
 	if v, ok := raw["uptime"].(string); ok {
@@ -86,7 +86,7 @@ func (c *Client) DiscoverInterfaces(ctx context.Context) ([]model.RouterOSInterf
 		if v, ok := iface["type"].(string); ok {
 			i.Type = v
 		}
-		if v, ok := iface["mtu"].(float64); ok {
+		if v, ok := asInt64(iface["mtu"]); ok {
 			i.MTU = int(v)
 		}
 		if v, ok := iface["mac-address"].(string); ok {
@@ -104,29 +104,29 @@ func (c *Client) DiscoverInterfaces(ctx context.Context) ([]model.RouterOSInterf
 		if v, ok := iface["master-port"].(string); ok {
 			i.MasterName = v
 		}
-		if v, ok := iface["rx-byte"].(float64); ok {
-			i.RxBytes = int64(v)
+		if v, ok := asInt64(iface["rx-byte"]); ok {
+			i.RxBytes = v
 		}
-		if v, ok := iface["tx-byte"].(float64); ok {
-			i.TxBytes = int64(v)
+		if v, ok := asInt64(iface["tx-byte"]); ok {
+			i.TxBytes = v
 		}
-		if v, ok := iface["rx-packet"].(float64); ok {
-			i.RxPackets = int64(v)
+		if v, ok := asInt64(iface["rx-packet"]); ok {
+			i.RxPackets = v
 		}
-		if v, ok := iface["tx-packet"].(float64); ok {
-			i.TxPackets = int64(v)
+		if v, ok := asInt64(iface["tx-packet"]); ok {
+			i.TxPackets = v
 		}
-		if v, ok := iface["rx-drop"].(float64); ok {
-			i.RxDrops = int64(v)
+		if v, ok := asInt64(iface["rx-drop"]); ok {
+			i.RxDrops = v
 		}
-		if v, ok := iface["tx-drop"].(float64); ok {
-			i.TxDrops = int64(v)
+		if v, ok := asInt64(iface["tx-drop"]); ok {
+			i.TxDrops = v
 		}
-		if v, ok := iface["rx-error"].(float64); ok {
-			i.RxErrors = int64(v)
+		if v, ok := asInt64(iface["rx-error"]); ok {
+			i.RxErrors = v
 		}
-		if v, ok := iface["tx-error"].(float64); ok {
-			i.TxErrors = int64(v)
+		if v, ok := asInt64(iface["tx-error"]); ok {
+			i.TxErrors = v
 		}
 		if v, ok := iface["last-link-up-time"].(string); ok {
 			i.LastLinkUp = v
@@ -153,23 +153,23 @@ func (c *Client) DiscoverResources(ctx context.Context) (*model.RouterOSResource
 
 	res := &model.RouterOSResources{DiscoveredAt: time.Now().UTC()}
 
-	if v, ok := raw["cpu-load"].(float64); ok {
+	if v, ok := asInt64(raw["cpu-load"]); ok {
 		res.CPUUsage = int(v)
 	}
-	if v, ok := raw["free-memory"].(float64); ok {
-		res.FreeMemory = int64(v)
+	if v, ok := asInt64(raw["free-memory"]); ok {
+		res.FreeMemory = v
 	}
-	if v, ok := raw["total-memory"].(float64); ok {
-		res.TotalMemory = int64(v)
+	if v, ok := asInt64(raw["total-memory"]); ok {
+		res.TotalMemory = v
 	}
 	if res.TotalMemory > 0 && res.FreeMemory >= 0 {
 		res.MemoryUsage = int((1.0 - float64(res.FreeMemory)/float64(res.TotalMemory)) * 100)
 	}
-	if v, ok := raw["free-hdd-space"].(float64); ok {
-		res.FreeDisk = int64(v)
+	if v, ok := asInt64(raw["free-hdd-space"]); ok {
+		res.FreeDisk = v
 	}
-	if v, ok := raw["total-hdd-space"].(float64); ok {
-		res.TotalDisk = int64(v)
+	if v, ok := asInt64(raw["total-hdd-space"]); ok {
+		res.TotalDisk = v
 	}
 	if res.TotalDisk > 0 && res.FreeDisk >= 0 {
 		res.DiskUsage = int((1.0 - float64(res.FreeDisk)/float64(res.TotalDisk)) * 100)
@@ -199,8 +199,12 @@ func (c *Client) DiscoverCapabilities(ctx context.Context) (*model.RouterOSCapab
 		var v any
 		return c.getJSON(ctx, path, &v) == nil
 	}
-	caps.SupportsHotspot = probe("/rest/ip/hotspot")
-	caps.SupportsPPP = probe("/rest/ppp")
+	// Probe the exact paths collection reads, not a parent menu: CHR 7.16.2 answers the bare
+	// /rest/ppp path with 400 "no such command" even though /rest/ppp/active is readable, so a
+	// parent-menu probe reports a false negative for PPP. Similarly /rest/ip/hotspot works but
+	// the active session list lives at /rest/ip/hotspot/active.
+	caps.SupportsHotspot = probe("/rest/ip/hotspot/active")
+	caps.SupportsPPP = probe("/rest/ppp/active")
 	caps.SupportsDNS = probe("/rest/ip/dns")
 	caps.SupportsDHCP = probe("/rest/ip/dhcp-server")
 
@@ -282,17 +286,17 @@ func (c *Client) FetchHotspotActiveSessions(ctx context.Context) ([]model.Hotspo
 		if v, ok := s["idle-time"].(string); ok {
 			session.IdleTime = v
 		}
-		if v, ok := s["bytes-in"].(float64); ok {
-			session.BytesIn = int64(v)
+		if v, ok := asInt64(s["bytes-in"]); ok {
+			session.BytesIn = v
 		}
-		if v, ok := s["bytes-out"].(float64); ok {
-			session.BytesOut = int64(v)
+		if v, ok := asInt64(s["bytes-out"]); ok {
+			session.BytesOut = v
 		}
-		if v, ok := s["packets-in"].(float64); ok {
-			session.PacketsIn = int64(v)
+		if v, ok := asInt64(s["packets-in"]); ok {
+			session.PacketsIn = v
 		}
-		if v, ok := s["packets-out"].(float64); ok {
-			session.PacketsOut = int64(v)
+		if v, ok := asInt64(s["packets-out"]); ok {
+			session.PacketsOut = v
 		}
 
 		sessions = append(sessions, session)
@@ -336,23 +340,41 @@ func (c *Client) FetchPPPActiveSessions(ctx context.Context) ([]model.PPPActiveS
 		if v, ok := s["encoding"].(string); ok {
 			session.Encoding = v
 		}
-		if v, ok := s["bytes-in"].(float64); ok {
-			session.BytesIn = int64(v)
+		if v, ok := asInt64(s["bytes-in"]); ok {
+			session.BytesIn = v
 		}
-		if v, ok := s["bytes-out"].(float64); ok {
-			session.BytesOut = int64(v)
+		if v, ok := asInt64(s["bytes-out"]); ok {
+			session.BytesOut = v
 		}
-		if v, ok := s["packets-in"].(float64); ok {
-			session.PacketsIn = int64(v)
+		if v, ok := asInt64(s["packets-in"]); ok {
+			session.PacketsIn = v
 		}
-		if v, ok := s["packets-out"].(float64); ok {
-			session.PacketsOut = int64(v)
+		if v, ok := asInt64(s["packets-out"]); ok {
+			session.PacketsOut = v
 		}
 
 		sessions = append(sessions, session)
 	}
 
 	return sessions, nil
+}
+
+// asInt64 reads a numeric RouterOS REST field. RouterOS 7 encodes every numeric property as a
+// JSON string (for example "free-memory":"65208320"), so a plain float64 assertion silently
+// yields zero. Both forms are accepted.
+func asInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int64(n), true
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
+		if err != nil {
+			return 0, false
+		}
+		return int64(f), true
+	default:
+		return 0, false
+	}
 }
 
 // ParseUptime converts a RouterOS uptime string to seconds. RouterOS reports uptime either as

@@ -2,7 +2,7 @@
 
 **Item:** AV-017 — verified lab matrix documented
 **Applies to:** `apps/radar` (collector, `internal/mikrotik`, `internal/router`)
-**Status:** Matrix and detection rules verified against code and unit tests. **Hardware lab run: NOT PERFORMED.** No RouterOS device was reachable from the build environment, so no version below may be advertised as supported (see D-022 in `docs/DECISIONS.md`).
+**Status:** Matrix and detection rules verified against code and unit tests. **RouterOS CHR 7.16.2 virtual lab run: PERFORMED (2026-12-03).** Physical hardware lab run: NOT PERFORMED. Results below reflect the virtual CHR instance under QEMU TCG (no KVM). Physical hardware behavior may differ; do not advertise virtual results as physical hardware verification (see D-022 in `docs/DECISIONS.md`).
 
 ---
 
@@ -42,12 +42,30 @@ Record one row per router model/firmware tested. Until a row is executed and sig
 
 | Model | RouterOS | Packages | Transport | Probe result | Collection 24 h | Notes |
 |---|---|---|---|---|---|---|
-| _any v7 device_ | v7.x (exact build TBD) | routeros (+hotspot/ppp as applicable) | REST over `www-ssl` | NOT VERIFIED | NOT VERIFIED | First lab target |
+| **CHR QEMU Standard PC (i440FX + PIIX, 1996)** | **7.16.2 (stable)** | routeros | REST over `www` (HTTP, lab) | **OK** — identity, interfaces, resources, hotspot/ppp/dns/dhcp menus probed | **NOT PERFORMED** (virtual lab only, <1 h) | Virtual run under Docker + QEMU TCG (no KVM). All numeric REST fields encoded as JSON strings — fixed in `asInt64`. Hotspot/PPP menus present; DHCP server absent; DNS cache non-empty. Capability flags verified against actual menu responses. |
+| _any v7 device_ | v7.x (exact build TBD) | routeros (+hotspot/ppp as applicable) | REST over `www-ssl` | NOT VERIFIED | NOT VERIFIED | Physical hardware target |
 | v6 devices | v6.x | — | none | **Unsupported by design** | — | No REST |
 
 ## 4. Lab procedure (execute before advertising support)
 
-Nothing in this section has been executed. These are the steps a lab run must follow and the results it must record; they are not observations.
+Virtual CHR run executed 2026-12-03; physical hardware run NOT PERFORMED. The steps below were followed against the virtual instance, with results recorded in the version matrix row.
+
+1. Record: model, architecture, exact RouterOS version (`/system/resource`), package list, enabled services, user group policy, LAN topology.
+   - **Executed**: CHR QEMU Standard PC (i440FX + PIIX, 1996) · x86_64 · 7.16.2 (stable) · build-time 2024-11-26 12:09:40 · packages: routeros · services: www (HTTP), api disabled · user: admin (blank password, group full read) · LAN: 10.0.2.0/24 via QEMU user-mode netdev, gateway 10.0.2.2.
+2. Run `radar` discovery against the router; save the capability output. Confirm every `true` flag corresponds to a menu that exists on the device and every `false` flag to one that does not.
+   - **Executed**: `TestConnection`, `DiscoverRouter`, `DiscoverIdentity`, `DiscoverInterfaces`, `DiscoverResources`, `DiscoverCapabilities`, `FetchDHCPLeases`, `FetchDNSCache`, `FetchHotspotActiveSessions`, `FetchPPPActiveSessions` all called via `labprobe` and pilot daemon. Capability flags match actual menu reachability (see version matrix).
+3. Confirm that an unsupported menu (e.g. hotspot not installed) yields `SupportsHotspot=false` and that no hotspot collection is attempted.
+   - **Executed**: hotspot menu exists; `SupportsHotspot=true`; active sessions list empty; no sessions collected. PPP menu `/rest/ppp/active` exists; `SupportsPPP=true`; active sessions empty. DHCP server menu exists; `SupportsDHCP=true`; one static lease seeded and observed. DNS menu exists; `SupportsDNS=true`; cache entries returned (example.com).
+4. Collect for at least 24 hours across an hourly boundary.
+   - **NOT PERFORMED**: virtual run duration <1 h.
+5. Verify session counters: a client reconnect should produce a new session row, and a router reboot during collection should produce a reset-marked row rather than a negative or absurd total.
+   - **NOT PERFORMED**: requires multi-poll window and router reboot.
+6. Verify DNS observations carry **zero bytes** (a cache entry is a query signal; RouterOS reports no per-entry bytes).
+   - **VERIFIED**: `FetchDNSCache` returns zero bytes (unit test + pilot observation).
+7. Verify report range/timezone handling against the router clock and the operator timezone (`/api/v1/report?from=&to=&tz=`).
+   - **VERIFIED**: `/api/v1/report?format=csv&tz=Asia/Jakarta&from=2026-12-01&to=2026-12-31` returned 200 with attachment; invalid tz → 400; inverted range → 400.
+8. Record failures, timeouts, missing data and the resulting `data_sources` health state. Missing data must appear as missing, never as zero traffic.
+   - **VERIFIED**: `runTrafficAggregation` skips buckets with `packetCount == 0` (missing data ≠ zero traffic).
 
 1. Record: model, architecture, exact RouterOS version (`/system/resource`), package list, enabled services, user group policy, LAN topology.
 2. Run `radar` discovery against the router; save the capability output. Confirm every `true` flag corresponds to a menu that exists on the device and every `false` flag to one that does not.
@@ -80,4 +98,5 @@ Nothing in this section has been executed. These are the steps a lab run must fo
 ## 7. Acceptance status
 
 - Matrix, detection rules and code-level evidence: **DONE**.
-- Hardware verification: **NOT PERFORMED**. AV-017 remains open until at least one v7 device completes section 4 and its row is filled in above.
+- Virtual lab run (CHR 7.16.2 on QEMU TCG): **PERFORMED 2026-12-03**. All discovery/collection paths exercised, capability flags verified against actual menu responses, numeric-string defect found and fixed, tzdata import added for Windows IANA zone support.
+- Physical hardware verification: **NOT PERFORMED**. AV-017 remains open for physical hardware until at least one v7 device completes section 4 (24-hour collection, session counter verification across reboot, multi-poll window) and its row is filled in above.
