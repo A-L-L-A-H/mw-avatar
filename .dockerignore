@@ -11,3 +11,5 @@ apps/radar-desktop/bin
 apps/e-isp/bin
 apps/calo/bin
 *.exe
+.plan
+**/test-backup.json
