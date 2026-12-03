@@ -78,8 +78,8 @@ jobs:
           file: ./Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}/web:${{ needs.release.outputs.version }}
-            ghcr.io/${{ github.repository }}/web:latest
+            ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}/web:${{ needs.release.outputs.version }}
+            ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}/web:latest
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
       - name: Build & Push RADAR image
@@ -89,7 +89,7 @@ jobs:
           file: ./apps/radar/Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}/radar:${{ needs.release.outputs.version }}
-            ghcr.io/${{ github.repository }}/radar:latest
+            ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}/radar:${{ needs.release.outputs.version }}
+            ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}/radar:latest
           cache-from: type=gha,scope=radar
           cache-to: type=gha,mode=max,scope=radar
