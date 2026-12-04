@@ -125,6 +125,16 @@ if [ -f "$ENV_FILE" ]; then
             printf 'RADAR_SETUP_TOKEN_FILE=%s\n' "$SETUP_TOKEN_FILE" >> "$ENV_FILE"
         fi
     fi
+    if ! grep -q '^RADAR_BACKUP_ENABLED=' "$ENV_FILE"; then
+        say "adding scheduled backup settings to $ENV_FILE"
+        if [ "$DRY_RUN" -eq 0 ]; then
+            printf '# Scheduled SQLite backups (daily at 02:00 UTC, keep 7).\n' >> "$ENV_FILE"
+            printf 'RADAR_BACKUP_ENABLED=true\n' >> "$ENV_FILE"
+            printf 'RADAR_BACKUP_SCHEDULE="0 0 2 * * *"\n' >> "$ENV_FILE"
+            printf 'RADAR_BACKUP_DIR=%s/backups\n' "$DATA_DIR" >> "$ENV_FILE"
+            printf 'RADAR_BACKUP_RETENTION=7\n' >> "$ENV_FILE"
+        fi
+    fi
 else
     SESSION_SECRET=""
     if [ "$DRY_RUN" -eq 0 ]; then
@@ -142,6 +152,12 @@ RADAR_DATA_FILE=$DATA_DIR/radar.db
 RADAR_DATA_DIR=$DATA_DIR
 RADAR_SESSION_SECRET=$SESSION_SECRET
 RADAR_SETUP_TOKEN_FILE=$SETUP_TOKEN_FILE
+# Scheduled SQLite backups: daily at 02:00 UTC, keep 7 files in $DATA_DIR/backups.
+# Cron expression has seconds: "0 0 2 * * *" = 02:00:00 every day.
+RADAR_BACKUP_ENABLED=true
+RADAR_BACKUP_SCHEDULE="0 0 2 * * *"
+RADAR_BACKUP_DIR=$DATA_DIR/backups
+RADAR_BACKUP_RETENTION=7
 ENVEOF
         chown root:"$SERVICE_USER" "$ENV_FILE"
         chmod 0640 "$ENV_FILE"
