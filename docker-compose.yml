@@ -66,6 +66,20 @@ services:
       RADAR_SETUP_TOKEN: ${RADAR_SETUP_TOKEN:-}
       # Optional: polling interval override (default 60s)
       RADAR_POLL_INTERVAL_SECONDS: ${RADAR_POLL_INTERVAL_SECONDS:-60}
+      # Scheduled WAL-safe SQLite backups (disabled unless explicitly enabled).
+      RADAR_BACKUP_ENABLED: ${RADAR_BACKUP_ENABLED:-false}
+      RADAR_BACKUP_SCHEDULE: ${RADAR_BACKUP_SCHEDULE:-0 0 2 * * *}
+      RADAR_BACKUP_DIR: ${RADAR_BACKUP_DIR:-/app/data/backups}
+      RADAR_BACKUP_RETENTION: ${RADAR_BACKUP_RETENTION:-7}
+      # Optional offsite backup transfer. Requires the rclone binary in the image
+      # and credentials mounted at RADAR_BACKUP_OFFSITE_CREDS_FILE.
+      RADAR_BACKUP_OFFSITE_ENABLED: ${RADAR_BACKUP_OFFSITE_ENABLED:-false}
+      RADAR_BACKUP_OFFSITE_DEST: ${RADAR_BACKUP_OFFSITE_DEST:-}
+      RADAR_BACKUP_OFFSITE_CREDS_FILE: ${RADAR_BACKUP_OFFSITE_CREDS_FILE:-}
+      # Optional router-down alerts. AVATAR_ALERT_WEBHOOK_URL is preferred and
+      # shared with the web service; RADAR_ALERT_WEBHOOK_URL is a RADAR-only alias.
+      AVATAR_ALERT_WEBHOOK_URL: ${AVATAR_ALERT_WEBHOOK_URL:-}
+      RADAR_ALERT_WEBHOOK_URL: ${RADAR_ALERT_WEBHOOK_URL:-}
     volumes:
       - radar-data:/app/data
     networks:
@@ -77,10 +91,64 @@ services:
       retries: 3
       start_period: 10s
 
+  # Optional observability stack. Monitoring ports bind to loopback by default
+  # and Grafana has no default admin password. Start with:
+  #   docker compose --profile monitoring up -d
+  prometheus:
+    image: prom/prometheus:v3.7.1
+    container_name: avatar-mw-prometheus
+    restart: unless-stopped
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+    ports:
+      - "${PROMETHEUS_BIND:-127.0.0.1}:9090:9090"
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - avatar-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:9090/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    container_name: avatar-mw-grafana
+    restart: unless-stopped
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD to enable the monitoring profile}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    ports:
+      - "${GRAFANA_BIND:-127.0.0.1}:3001:3000"
+    volumes:
+      - ./deploy/monitoring/grafana-datasource.yml:/etc/grafana/provisioning/datasources/radar.yml:ro
+      - ./deploy/monitoring/grafana-dashboards.yml:/etc/grafana/provisioning/dashboards/radar.yml:ro
+      - ./deploy/monitoring/grafana-dashboard.json:/var/lib/grafana/dashboards/radar.json:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - avatar-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
 networks:
   avatar-net:
     driver: bridge
 
 volumes:
   radar-data:
+    driver: local
+  prometheus-data:
+    driver: local
+  grafana-data:
     driver: local

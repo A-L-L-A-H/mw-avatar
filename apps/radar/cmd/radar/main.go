@@ -9,16 +9,20 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/avatar-workshop/radar/internal/alerting"
+	"github.com/avatar-workshop/radar/internal/backupverify"
 	"github.com/avatar-workshop/radar/internal/classifier"
 	"github.com/avatar-workshop/radar/internal/edge"
 	"github.com/avatar-workshop/radar/internal/engine"
@@ -26,6 +30,7 @@ import (
 	"github.com/avatar-workshop/radar/internal/model"
 	"github.com/avatar-workshop/radar/internal/netflow"
 	"github.com/avatar-workshop/radar/internal/router"
+	"github.com/avatar-workshop/radar/internal/scheduler"
 	"github.com/avatar-workshop/radar/internal/server"
 	"github.com/avatar-workshop/radar/internal/store"
 	"github.com/avatar-workshop/radar/internal/syslog"
@@ -97,6 +102,22 @@ func runServe(args []string) error {
 		return errors.New("--data is required for SQLite persistence")
 	}
 
+	// Structured logging setup: JSON in production (or when RADAR_LOG_FORMAT=json), text otherwise.
+	logFormat := strings.ToLower(strings.TrimSpace(os.Getenv("RADAR_LOG_FORMAT")))
+	var logger *slog.Logger
+	if logFormat == "json" {
+		logger = slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
+			AddSource: true,
+			Level:     slog.LevelInfo,
+		}))
+	} else {
+		logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+			AddSource: true,
+			Level:     slog.LevelInfo,
+		}))
+	}
+	slog.SetDefault(logger)
+
 	st, err := store.NewSQLiteStore(*dataFile, *seed)
 	if err != nil {
 		return err
@@ -112,7 +133,7 @@ func runServe(args []string) error {
 			Timeout:  8 * time.Second,
 		})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "mikrotik collector skipped: %v\n", err)
+			slog.Error("mikrotik collector skipped", "error", err)
 		} else {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			if leases, err := client.FetchDHCPLeases(ctx); err == nil {
@@ -135,7 +156,7 @@ func runServe(args []string) error {
 			pollSeconds = parsed
 		}
 	}
-	go startRouterPoller(ctx, st, time.Duration(pollSeconds)*time.Second)
+	go startRouterPoller(ctx, st, time.Duration(pollSeconds)*time.Second, alerting.NewWebhookDispatcherFromEnv())
 
 	httpServer := &http.Server{
 		Addr:              *addr,
@@ -154,13 +175,18 @@ func runServe(args []string) error {
 		edgeCfg := edge.LoadEdgeForwarderConfigFromEnv()
 		ef, err := edge.NewEdgeForwarder(edgeCfg, st)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "edge forwarder: init failed: %v\n", err)
+			slog.Error("edge forwarder init failed", "error", err)
 		} else {
 			edgeForwarder = ef
 			edgeForwarder.Start(ctx)
-			fmt.Printf("edge forwarder: started -> %s (site=%s router=%s)\n", edgeEndpoint, edgeCfg.SiteID, edgeCfg.RouterID)
+			slog.Info("edge forwarder started", "endpoint", edgeEndpoint, "site", edgeCfg.SiteID, "router", edgeCfg.RouterID)
 		}
 	}
+
+	// Start backup scheduler when enabled via environment variables
+	var backupScheduler *scheduler.BackupScheduler
+	backupCfg := scheduler.LoadBackupSchedulerConfigFromEnv(st)
+	backupScheduler = scheduler.NewBackupScheduler(backupCfg)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -170,7 +196,7 @@ func runServe(args []string) error {
 		} else if setupState.LegacyDetected {
 			mode = "legacy-state-preserved"
 		}
-		fmt.Printf("RADAR v%s listening on http://%s (offline-first, %s)\n", model.Version, *addr, mode)
+		slog.Info("radar listening", "version", model.Version, "addr", *addr, "mode", mode)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -179,11 +205,17 @@ func runServe(args []string) error {
 
 	select {
 	case err := <-errCh:
+		if backupScheduler != nil {
+			backupScheduler.Stop()
+		}
 		if edgeForwarder != nil {
 			edgeForwarder.Stop()
 		}
 		return err
 	case <-ctx.Done():
+		if backupScheduler != nil {
+			backupScheduler.Stop()
+		}
 		if edgeForwarder != nil {
 			edgeForwarder.Stop()
 		}
@@ -193,7 +225,7 @@ func runServe(args []string) error {
 	}
 }
 
-func startRouterPoller(ctx context.Context, st *store.SQLiteStore, fallbackInterval time.Duration) {
+func startRouterPoller(ctx context.Context, st *store.SQLiteStore, fallbackInterval time.Duration, alerts alerting.Dispatcher) {
 	if fallbackInterval <= 0 {
 		fallbackInterval = 60 * time.Second
 	}
@@ -273,13 +305,14 @@ func startRouterPoller(ctx context.Context, st *store.SQLiteStore, fallbackInter
 				if base <= 0 {
 					base = fallbackInterval
 				}
-				_, _, consecutiveFailures, _ := st.GetRouterSourceHealth(profile.ID)
+				priorHealth, _, consecutiveFailures, _ := st.GetRouterSourceHealth(profile.ID)
 
 				col, err := router.NewCollector(profile, "")
 				if err != nil {
 					newFailures := consecutiveFailures + 1
 					_ = st.UpdateRouterHealth(profile.ID, false, err.Error(), time.Now().UTC())
 					_ = st.UpdateRouterSourceHealth(profile.ID, "unhealthy", err.Error(), newFailures)
+					dispatchRouterDown(ctx, alerts, profile.ID, priorHealth, err.Error(), newFailures)
 					schedules[profile.ID] = time.Now().Add(router.NextPollDelay(base, newFailures, rand.Float64()))
 					continue
 				}
@@ -302,6 +335,9 @@ func startRouterPoller(ctx context.Context, st *store.SQLiteStore, fallbackInter
 					}
 					_ = st.UpdateRouterHealth(profile.ID, false, fmt.Sprintf("dhcp/dns: %v; identities: %v", err, identErr), time.Now().UTC())
 					_ = st.UpdateRouterSourceHealth(profile.ID, healthStatus, fmt.Sprintf("dhcp/dns: %v; identities: %v", err, identErr), newFailures)
+					if healthStatus == "unhealthy" {
+						dispatchRouterDown(ctx, alerts, profile.ID, priorHealth, fmt.Sprintf("dhcp/dns: %v; identities: %v", err, identErr), newFailures)
+					}
 					schedules[profile.ID] = time.Now().Add(router.NextPollDelay(base, newFailures, rand.Float64()))
 					continue
 				}
@@ -829,6 +865,23 @@ func runReport(args []string) error {
 	return nil
 }
 
+// dispatchRouterDown emits only on entry to an unhealthy state. Repeated
+// unhealthy polls keep their backoff but do not spam the operator webhook.
+func dispatchRouterDown(ctx context.Context, dispatcher alerting.Dispatcher, routerID, priorHealth, lastError string, failures int) {
+	if dispatcher == nil || priorHealth == "unhealthy" {
+		return
+	}
+	if err := dispatcher.Dispatch(ctx, alerting.RouterHealthEvent{
+		RouterID:            routerID,
+		Health:              "unhealthy",
+		LastError:           lastError,
+		ConsecutiveFailures: failures,
+		Timestamp:           time.Now().UTC(),
+	}); err != nil {
+		slog.Warn("router-down alert dispatch failed", "router_id", routerID, "error", err)
+	}
+}
+
 func runBackup(args []string) error {
 	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
 	dataFile := fs.String("data", os.Getenv("RADAR_DATA_FILE"), "SQLite database file path (required)")
@@ -880,6 +933,12 @@ func runBackup(args []string) error {
 		return err
 	}
 	fmt.Printf("RADAR backup saved to %s (%d bytes, sha256=%s)\n", outPath, bm.SizeBytes, bm.SHA256)
+	// Offsite transfer is opt-in. A remote failure must not turn a successful
+	// local backup into a failed command.
+	if err := scheduler.TransferOffsite(outPath); err != nil {
+		slog.Warn("offsite backup transfer failed", "error", err)
+		fmt.Fprintf(os.Stderr, "RADAR local backup saved but offsite transfer failed: %v\n", err)
+	}
 	return nil
 }
 
@@ -919,7 +978,7 @@ func runRestore(args []string) error {
 // into an isolated in-memory SQLite store without modifying any production database.
 func runRestoreDrill(args []string) error {
 	fs := flag.NewFlagSet("restore-drill", flag.ContinueOnError)
-	input := fs.String("input", "", "backup JSON file to verify (required)")
+	input := fs.String("input", "", "backup JSON or SQLite .db file to verify (required)")
 	expectedSHA := fs.String("sha256", "", "optional expected SHA256 hex digest")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -936,6 +995,19 @@ func runRestoreDrill(args []string) error {
 	actualSHA := hex.EncodeToString(sum[:])
 	if strings.TrimSpace(*expectedSHA) != "" && !strings.EqualFold(actualSHA, strings.TrimSpace(*expectedSHA)) {
 		return fmt.Errorf("SHA256 mismatch: expected %s, got %s", *expectedSHA, actualSHA)
+	}
+
+	if strings.EqualFold(filepath.Ext(*input), ".db") {
+		result, err := backupverify.Verify(*input)
+		if err != nil {
+			return fmt.Errorf("restore drill failed: %w", err)
+		}
+		fmt.Printf("RADAR restore-drill PASSED (sqlite): sha256=%s integrity=%s", actualSHA, result.Integrity)
+		for _, table := range backupverify.RequiredTables {
+			fmt.Printf(" %s=%d", table, result.RowCounts[table])
+		}
+		fmt.Println()
+		return nil
 	}
 
 	var snap model.StateSnapshot
@@ -978,7 +1050,7 @@ Usage:
   radar report         [--data ./data/radar.db] [--format markdown|json|csv]
   radar backup         --data ./data/radar.db [--output backup.json] [--description "..."]
   radar restore        --data ./data/radar.db --input backup.json
-  radar restore-drill  --input backup.json [--sha256 <hex>]
+  radar restore-drill  --input backup.json|backup.db [--sha256 <hex>]
   radar doctor         --data ./data/radar.db
   radar version`)
 }

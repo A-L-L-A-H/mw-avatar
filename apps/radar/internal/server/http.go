@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -9,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand"
 	"net/http"
 	"net/url"
 	"os"
@@ -29,6 +29,7 @@ import (
 	"github.com/avatar-workshop/radar/internal/model"
 	"github.com/avatar-workshop/radar/internal/router"
 	"github.com/avatar-workshop/radar/internal/store"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 const (
@@ -49,6 +50,8 @@ type Handler struct {
 	// classifier holds the compiled rule set. Configured sources are layered over the
 	// built-in table so an operator's rules apply without a rebuild.
 	classifier *classifier.Engine
+	// metrics holds Prometheus instrumentation for this handler.
+	metrics *metrics
 }
 
 // NewHandler constructs the HTTP API router backed by the local store.
@@ -64,7 +67,9 @@ func NewHandler(st store.Store) *Handler {
 		mux:          http.NewServeMux(),
 		loginLimiter: newLoginLimiter(10, 15*time.Minute),
 		classifier:   classifier.NewEngine(nil, nil),
+		metrics:      newMetrics(model.Version),
 	}
+	h.metrics.runtime = newRuntimeMetrics(h.metrics.registry, st)
 	h.reloadClassifier()
 	// Core telemetry & analytics routes (existing v0.1.0 contract preserved)
 	h.mux.HandleFunc("/api/v1/health", h.handleHealth)
@@ -118,16 +123,73 @@ func NewHandler(st store.Store) *Handler {
 	h.mux.HandleFunc("/api/v1/audit", h.handleAudit)
 	h.mux.HandleFunc("/api/v1/privacy", h.handlePrivacy)
 
+	// P2 Observability: Prometheus metrics endpoint (public, like /health)
+	h.mux.Handle("/metrics", promhttp.HandlerFor(h.metrics.registry, promhttp.HandlerOpts{}))
+
 	return h
 }
 
-// ServeHTTP applies baseline security headers before delegating to routes.
+// ServeHTTP applies baseline security headers, request ID propagation, structured logging,
+// and Prometheus metrics instrumentation before delegating to routes.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cache-Control", "no-store")
-	h.mux.ServeHTTP(w, r)
+
+	// Generate or propagate X-Request-ID
+	reqID := r.Header.Get("X-Request-ID")
+	if reqID == "" {
+		var b [8]byte
+		if _, err := rand.Read(b[:]); err == nil {
+			reqID = hex.EncodeToString(b[:])
+		} else {
+			reqID = strconv.FormatInt(time.Now().UnixNano(), 16)
+		}
+	}
+	w.Header().Set("X-Request-ID", reqID)
+
+	// Wrap ResponseWriter to capture status and track inflight
+	rec := &statusRecorder{ResponseWriter: w}
+	start := time.Now()
+
+	// Track inflight requests
+	h.metrics.inflight.Inc()
+	defer h.metrics.inflight.Dec()
+
+	// Delegate to router
+	h.mux.ServeHTTP(rec, r)
+
+	// Record metrics (route normalization: use the matched path pattern when possible)
+	elapsed := time.Since(start)
+	route := r.URL.Path
+	// For metrics, bucket /api/v1/routers/<id>/... under /api/v1/routers/{id}/...
+	// to avoid cardinality explosion. Same for /api/v1/sites/<id>/...
+	if strings.HasPrefix(route, "/api/v1/routers/") && len(route) > len("/api/v1/routers/") {
+		// Find the segment after /api/v1/routers/
+		rest := route[len("/api/v1/routers/"):]
+		if idx := strings.Index(rest, "/"); idx >= 0 {
+			route = "/api/v1/routers/{id}/" + rest[idx+1:]
+		} else {
+			route = "/api/v1/routers/{id}"
+		}
+	} else if strings.HasPrefix(route, "/api/v1/sites/") && len(route) > len("/api/v1/sites/") {
+		rest := route[len("/api/v1/sites/"):]
+		if idx := strings.Index(rest, "/"); idx >= 0 {
+			route = "/api/v1/sites/{id}/" + rest[idx+1:]
+		} else {
+			route = "/api/v1/sites/{id}"
+		}
+	} else if strings.HasPrefix(route, "/api/v1/classification/sources/") && len(route) > len("/api/v1/classification/sources/") {
+		rest := route[len("/api/v1/classification/sources/"):]
+		if idx := strings.Index(rest, "/"); idx >= 0 {
+			route = "/api/v1/classification/sources/{id}/" + rest[idx+1:]
+		} else {
+			route = "/api/v1/classification/sources/{id}"
+		}
+	}
+
+	h.metrics.observeRequest(route, r.Method, rec.status, elapsed)
 }
 
 // requireAdminAuth enforces Bearer token authentication whenever a superuser has been configured.
@@ -280,6 +342,7 @@ func (h *Handler) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if err := h.store.Ping(); err != nil {
 		// A daemon that cannot reach its database must fail readiness so container and
 		// systemd health checks restart or surface it instead of reporting false health.
+		h.metrics.setDBUp(false)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"status": "unavailable",
 			"engine": "radar-go",
@@ -288,6 +351,7 @@ func (h *Handler) handleHealth(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	h.metrics.setDBUp(true)
 	setupState, hasSuperuser, _ := h.store.SetupStatus()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":              "ok",
@@ -1646,8 +1710,16 @@ func (h *Handler) handleListBackups(w http.ResponseWriter, r *http.Request) {
 func randomString(n int) string {
 	const letters = "abcdefghijklmnopqrstuvwxyz0123456789"
 	b := make([]byte, n)
+	if _, err := rand.Read(b); err == nil {
+		for i := range b {
+			b[i] = letters[int(b[i])%len(letters)]
+		}
+		return string(b)
+	}
+	// Fall back to a time-derived value if the system entropy source fails.
+	seed := strconv.FormatInt(time.Now().UnixNano(), 36)
 	for i := range b {
-		b[i] = letters[rand.Intn(len(letters))]
+		b[i] = seed[i%len(seed)]
 	}
 	return string(b)
 }
