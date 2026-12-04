@@ -1,0 +1,48 @@
+# docker-compose.web-only.yml — AVATAR web only (Next.js 16 standalone)
+# Usage:
+#   1. Copy .env.example to .env and fill in secrets (SESSION_SECRET, etc.)
+#   2. docker compose -f docker-compose.web-only.yml up -d --build
+#   3. Verify: curl http://localhost:3000/api/health
+#
+# This variant runs ONLY the web frontend. It connects to a remote RADAR daemon
+# via RADAR_API_URL (set to your radar host, e.g. http://host.docker.internal:8787
+# or a VPS URL). For full stack (web + radar + data volume) use docker-compose.yml.
+
+services:
+  # AVATAR Web (Next.js 16 standalone)
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: avatar-mw-web:latest
+    container_name: avatar-mw-web
+    restart: unless-stopped
+    ports:
+      # Bind to loopback by default. Publish through a reverse proxy (Caddy/Traefik)
+      # rather than exposing the app port directly; set AVATAR_WEB_BIND=0.0.0.0 to override.
+      - "${AVATAR_WEB_BIND:-127.0.0.1}:3000:3000"
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Remote RADAR daemon — set to your radar endpoint. Leave blank to run in
+      # isolated sandbox mode (no live radar data).
+      RADAR_API_URL: ${RADAR_API_URL:-}
+      RADAR_API_TOKEN: ${RADAR_API_TOKEN:-}
+      # Optional: other live integrations (leave blank for honest preview modes).
+      EISP_API_URL: ${EISP_API_URL:-}
+      EISP_API_TOKEN: ${EISP_API_TOKEN:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AVATAR_ALERT_WEBHOOK_URL: ${AVATAR_ALERT_WEBHOOK_URL:-}
+      AVATAR_ALERT_WEBHOOK_SECRET: ${AVATAR_ALERT_WEBHOOK_SECRET:-}
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    # No depends_on — radar is external/optional
+
+networks:
+  default:
+    name: avatar-web
+    driver: bridge
