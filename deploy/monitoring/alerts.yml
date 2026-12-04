@@ -1,0 +1,44 @@
+groups:
+  - name: radar
+    rules:
+      - alert: radar_down
+        expr: up{job="radar"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: RADAR daemon is not scrapeable
+          description: Prometheus has not been able to scrape the RADAR daemon for two minutes.
+
+      - alert: radar_db_unhealthy
+        expr: radar_db_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: RADAR database readiness check is failing
+          description: radar_db_up has been zero for two minutes. Check the daemon log and SQLite storage.
+
+      - alert: router_unhealthy
+        expr: radar_routers_unhealthy > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: At least one enabled router is unhealthy
+          description: The RADAR daemon reports one or more enabled routers outside the healthy state.
+
+      # This alert uses the newest recorded successful backup timestamp. RADAR does
+      # not currently export a dedicated backup_failure counter; absence of a
+      # recent success is the faithful failure signal from persisted metadata.
+      - alert: backup_failed
+        expr: |
+          radar_backup_last_success_timestamp_seconds == 0
+          or
+          time() - radar_backup_last_success_timestamp_seconds > 172800
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: No recent successful RADAR backup
+          description: RADAR has no backup metadata or its newest recorded successful backup is older than 48 hours.

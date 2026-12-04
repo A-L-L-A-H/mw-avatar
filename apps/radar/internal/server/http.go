@@ -69,6 +69,7 @@ func NewHandler(st store.Store) *Handler {
 		classifier:   classifier.NewEngine(nil, nil),
 		metrics:      newMetrics(model.Version),
 	}
+	h.metrics.runtime = newRuntimeMetrics(h.metrics.registry, st)
 	h.reloadClassifier()
 	// Core telemetry & analytics routes (existing v0.1.0 contract preserved)
 	h.mux.HandleFunc("/api/v1/health", h.handleHealth)

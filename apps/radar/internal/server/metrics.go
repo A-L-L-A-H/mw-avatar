@@ -19,6 +19,7 @@ type metrics struct {
 	dbUp      prometheus.Gauge
 	buildInfo *prometheus.GaugeVec
 	startedAt time.Time
+	runtime   *runtimeMetrics
 }
 
 func newMetrics(version string) *metrics {

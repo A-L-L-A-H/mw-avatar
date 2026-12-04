@@ -163,6 +163,12 @@ func (s *BackupScheduler) runBackup() {
 
 	slog.Info("scheduled backup completed", "path", outPath, "bytes", fi.Size(), "sha256", sha256Str, "devices", len(snap.Devices))
 
+	// Optional offsite transfer happens only after the local backup is complete.
+	// A remote failure must never remove or invalidate the local copy.
+	if err := TransferOffsite(outPath); err != nil {
+		slog.Error("scheduled backup: offsite transfer failed", "error", err)
+	}
+
 	// Cleanup old backups
 	s.cleanupOldBackups()
 }
