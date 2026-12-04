@@ -66,6 +66,11 @@ services:
       RADAR_SETUP_TOKEN: ${RADAR_SETUP_TOKEN:-}
       # Optional: polling interval override (default 60s)
       RADAR_POLL_INTERVAL_SECONDS: ${RADAR_POLL_INTERVAL_SECONDS:-60}
+      # Scheduled WAL-safe SQLite backups (disabled unless explicitly enabled).
+      RADAR_BACKUP_ENABLED: ${RADAR_BACKUP_ENABLED:-false}
+      RADAR_BACKUP_SCHEDULE: ${RADAR_BACKUP_SCHEDULE:-0 0 2 * * *}
+      RADAR_BACKUP_DIR: ${RADAR_BACKUP_DIR:-/app/data/backups}
+      RADAR_BACKUP_RETENTION: ${RADAR_BACKUP_RETENTION:-7}
     volumes:
       - radar-data:/app/data
     networks:

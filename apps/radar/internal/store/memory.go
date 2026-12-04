@@ -741,6 +741,12 @@ func (s *MemoryStore) ListBackupMetadata(limit int) ([]*model.BackupMetadata, er
 	return nil, errors.New("not implemented in MemoryStore")
 }
 
+// BackupTo performs a consistent online backup of the database to the given file path
+// using SQLite's VACUUM INTO (atomic, WAL-safe). Returns error on failure.
+func (s *MemoryStore) BackupTo(destPath string) error {
+	return errors.New("BackupTo not implemented in MemoryStore")
+}
+
 func (s *MemoryStore) ExportFullSnapshot() (model.StateSnapshot, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

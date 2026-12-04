@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -1954,6 +1955,55 @@ func (s *SQLiteStore) ListBackupMetadata(limit int) ([]*model.BackupMetadata, er
 	return backups, nil
 }
 
+// BackupTo performs a consistent online backup of the database to the given file path
+// using SQLite's VACUUM INTO (atomic, WAL-safe). Returns error on failure.
+func (s *SQLiteStore) BackupTo(destPath string) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if s.db == nil {
+		return errors.New("database connection is not initialized")
+	}
+
+	// Ensure destination directory exists
+	destDir := filepath.Dir(destPath)
+	if destDir != "" && destDir != "." {
+		if err := os.MkdirAll(destDir, 0o750); err != nil {
+			return fmt.Errorf("create backup directory: %w", err)
+		}
+	}
+
+	// Use VACUUM INTO for atomic, WAL-safe online backup
+	_, err := s.db.Exec("VACUUM INTO ?", destPath)
+	if err != nil {
+		return fmt.Errorf("VACUUM INTO backup failed: %w", err)
+	}
+
+	// VACUUM INTO creates the file with the process umask (commonly 0644). The backup
+	// contains user records and device identities, so tighten it to owner-only access.
+	if err := os.Chmod(destPath, 0o600); err != nil {
+		return fmt.Errorf("set backup file permissions: %w", err)
+	}
+
+	// Verify the backup is a real SQLite database that survived the copy. PRAGMA is run
+	// through a separate connection to the backup file, not the live database.
+	backupDB, err := sql.Open("sqlite", destPath)
+	if err != nil {
+		return fmt.Errorf("open backup for integrity check: %w", err)
+	}
+	defer backupDB.Close()
+
+	var integrity string
+	if err := backupDB.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil {
+		return fmt.Errorf("integrity check on backup: %w", err)
+	}
+	if integrity != "ok" {
+		return fmt.Errorf("backup integrity check failed: %s", integrity)
+	}
+
+	return nil
+}
+
 // ExportFullSnapshot exports all data for backup.
 func (s *SQLiteStore) ExportFullSnapshot() (model.StateSnapshot, error) {
 	s.mu.RLock()
@@ -1972,7 +2022,14 @@ func (s *SQLiteStore) ExportFullSnapshot() (model.StateSnapshot, error) {
 		routers = append(routers, r)
 	}
 
-	users, _ := s.ListUsers()
+	// Read the cached user map directly. Calling s.ListUsers() here would take the read lock
+	// a second time while this function already holds it. Go's RWMutex documents recursive
+	// read locking as unsafe: if a writer is queued between the two acquisitions, the second
+	// RLock blocks and the writer can never be satisfied, which deadlocks the whole store.
+	users := make([]*model.User, 0, len(s.users))
+	for _, u := range s.users {
+		users = append(users, u)
+	}
 	usersCopy := make([]*model.User, len(users))
 	for i, u := range users {
 		usersCopy[i] = u

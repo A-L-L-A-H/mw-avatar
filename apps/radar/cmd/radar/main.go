@@ -27,6 +27,7 @@ import (
 	"github.com/avatar-workshop/radar/internal/model"
 	"github.com/avatar-workshop/radar/internal/netflow"
 	"github.com/avatar-workshop/radar/internal/router"
+	"github.com/avatar-workshop/radar/internal/scheduler"
 	"github.com/avatar-workshop/radar/internal/server"
 	"github.com/avatar-workshop/radar/internal/store"
 	"github.com/avatar-workshop/radar/internal/syslog"
@@ -179,6 +180,11 @@ func runServe(args []string) error {
 		}
 	}
 
+	// Start backup scheduler when enabled via environment variables
+	var backupScheduler *scheduler.BackupScheduler
+	backupCfg := scheduler.LoadBackupSchedulerConfigFromEnv(st)
+	backupScheduler = scheduler.NewBackupScheduler(backupCfg)
+
 	errCh := make(chan error, 1)
 	go func() {
 		mode := "onboarding-pending"
@@ -196,11 +202,17 @@ func runServe(args []string) error {
 
 	select {
 	case err := <-errCh:
+		if backupScheduler != nil {
+			backupScheduler.Stop()
+		}
 		if edgeForwarder != nil {
 			edgeForwarder.Stop()
 		}
 		return err
 	case <-ctx.Done():
+		if backupScheduler != nil {
+			backupScheduler.Stop()
+		}
 		if edgeForwarder != nil {
 			edgeForwarder.Stop()
 		}

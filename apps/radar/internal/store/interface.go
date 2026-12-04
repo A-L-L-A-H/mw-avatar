@@ -77,6 +77,9 @@ type Store interface {
 	// Backup/Restore (AV-022)
 	CreateBackupMetadata(bm *model.BackupMetadata) error
 	ListBackupMetadata(limit int) ([]*model.BackupMetadata, error)
+	// BackupTo performs a consistent online backup of the database to the given file path
+	// using SQLite's VACUUM INTO (atomic, WAL-safe). Returns error on failure.
+	BackupTo(destPath string) error
 	ExportFullSnapshot() (model.StateSnapshot, error)
 	ImportFullSnapshot(snap model.StateSnapshot) error
 
