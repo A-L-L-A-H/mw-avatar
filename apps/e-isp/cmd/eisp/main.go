@@ -32,6 +32,8 @@ func main() {
 		err = runSync(os.Args[2:])
 	case "bill":
 		err = runBill(os.Args[2:])
+	case "scheduler":
+		err = runScheduler(os.Args[2:])
 	case "isolate-overdue":
 		err = runIsolateOverdue(os.Args[2:])
 	case "script":
@@ -79,7 +81,7 @@ func runServe(args []string) error {
 		return err
 	}
 	rc := radarclient.New(*radarURL, os.Getenv("EISP_RADAR_TOKEN"), *radarFile)
-	handler := server.NewHandler(ledger, rc, os.Getenv("EISP_API_TOKEN"))
+	handler := server.NewHandler(ledger, rc, os.Getenv("EISP_API_TOKEN"), []byte(os.Getenv(eisp.NotificationTokenKeyEnv)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -139,6 +141,30 @@ func runSync(args []string) error {
 	fmt.Printf("E-ISP synced %d new subscriber(s) from RADAR (%d routers, %d total subscribers)\n",
 		added, snap.Summary.RouterCount, snap.Summary.SubscriberCount)
 	return nil
+}
+
+func runScheduler(args []string) error {
+	fs := flag.NewFlagSet("scheduler", flag.ContinueOnError)
+	dataFile := fs.String("data", os.Getenv("EISP_DATA_FILE"), "portable E-ISP JSON ledger file")
+	period := fs.String("period", "", "billing period YYYY-MM (defaults to current month)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	key := []byte(os.Getenv(eisp.NotificationTokenKeyEnv))
+	if len(key) < 32 {
+		return eisp.ErrNotificationTokenKeyRequired
+	}
+	ledger, err := eisp.NewLedger(*dataFile, true)
+	if err != nil {
+		return err
+	}
+	run, err := ledger.RunScheduler(*period, time.Now().UTC(), key)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(run)
 }
 
 func runBill(args []string) error {
@@ -221,6 +247,7 @@ Usage:
   eisp serve           [--addr 127.0.0.1:8788] [--radar http://127.0.0.1:8787] [--data ./data/eisp-ledger.json]
   eisp sync            [--radar http://127.0.0.1:8787] [--radar-data ./data/radar-state.json] [--data ./data/eisp-ledger.json]
   eisp bill            [--period YYYY-MM] [--data ./data/eisp-ledger.json]
+  eisp scheduler       [--period YYYY-MM] [--data ./data/eisp-ledger.json]
   eisp isolate-overdue [--dry-run] [--confirm-token TOKEN] [--execute] [--data ./data/eisp-ledger.json]
   eisp script          [--data ./data/eisp-ledger.json]
   eisp status          [--data ./data/eisp-ledger.json]

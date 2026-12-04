@@ -16,19 +16,21 @@ const maxBodyBytes = 256 << 10
 
 // Handler serves the standalone portable E-ISP HTTP API (default 127.0.0.1:8788).
 type Handler struct {
-	ledger   *eisp.Ledger
-	radar    *radarclient.Client
-	apiToken string
-	mux      *http.ServeMux
+	ledger          *eisp.Ledger
+	radar           *radarclient.Client
+	apiToken        string
+	notificationKey []byte
+	mux             *http.ServeMux
 }
 
 // NewHandler constructs the standalone E-ISP HTTP router.
-func NewHandler(ledger *eisp.Ledger, radar *radarclient.Client, apiToken string) *Handler {
+func NewHandler(ledger *eisp.Ledger, radar *radarclient.Client, apiToken string, notificationKey []byte) *Handler {
 	h := &Handler{
-		ledger:   ledger,
-		radar:    radar,
-		apiToken: strings.TrimSpace(apiToken),
-		mux:      http.NewServeMux(),
+		ledger:          ledger,
+		radar:           radar,
+		apiToken:        strings.TrimSpace(apiToken),
+		notificationKey: append([]byte(nil), notificationKey...),
+		mux:             http.NewServeMux(),
 	}
 	h.mux.HandleFunc("/api/v1/health", h.handleHealth)
 	h.mux.HandleFunc("/api/v1/eisp/overview", h.handleOverview)
@@ -38,6 +40,8 @@ func NewHandler(ledger *eisp.Ledger, radar *radarclient.Client, apiToken string)
 	h.mux.HandleFunc("/api/v1/eisp/cash/pay", h.handleCashPay)
 	h.mux.HandleFunc("/api/v1/eisp/cash/settle", h.handleCashSettle)
 	h.mux.HandleFunc("/api/v1/eisp/execute", h.handleExecute)
+	h.mux.HandleFunc("/api/v1/eisp/scheduler/run", h.handleSchedulerRun)
+	h.mux.HandleFunc("/api/v1/eisp/notifications/overdue", h.handleOverdueNotifications)
 	h.mux.HandleFunc("/api/v1/eisp/script", h.handleScript)
 	return h
 }
@@ -283,6 +287,58 @@ func (h *Handler) handleExecute(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"job": job, "snapshot": snap})
 	}
+}
+
+func (h *Handler) handleSchedulerRun(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !h.requireTokenIfConfigured(w, r) {
+		return
+	}
+	if len(h.notificationKey) < 32 {
+		writeError(w, http.StatusServiceUnavailable, "scheduler unavailable: notification token key is not configured")
+		return
+	}
+	var req struct {
+		Period string `json:"period"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	run, err := h.ledger.RunScheduler(req.Period, time.Now().UTC(), h.notificationKey)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "scheduler unavailable: notification token key is not configured")
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
+func (h *Handler) handleOverdueNotifications(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !h.requireTokenIfConfigured(w, r) {
+		return
+	}
+	if len(h.notificationKey) < 32 {
+		writeError(w, http.StatusServiceUnavailable, "notifications unavailable: notification token key is not configured")
+		return
+	}
+	now := time.Now().UTC()
+	drafts, err := eisp.BuildOverdueReminders(h.ledger.Snapshot(now), now, h.notificationKey)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "notifications unavailable: notification token key is not configured")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"count":  len(drafts),
+		"drafts": drafts,
+		"policy": "zero-PII token-only; no phone, name, username, IP, or MAC is emitted",
+	})
 }
 
 func (h *Handler) handleScript(w http.ResponseWriter, r *http.Request) {
